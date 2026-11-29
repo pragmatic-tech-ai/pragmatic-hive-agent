@@ -47,6 +47,8 @@ export class FakeAcmeServer
     public Clock: () => Date = () => new Date()
     public readonly Orders: string[] = []
     public readonly Keys: string[] = []
+    /** The account keys (by thumbprint) that registered: how many accounts the CA saw. */
+    public readonly AccountKeys = new Set<string>()
     public Requests = 0
     private server: Server | undefined
     private base = ''
@@ -101,6 +103,7 @@ export class FakeAcmeServer
         {
             const id = randomBytes(6).toString('hex')
             this.accounts.set(this.base + '/acct/' + id, FakeAcmeServer.Thumbprint(header.jwk as Record<string, string>))
+            this.AccountKeys.add(FakeAcmeServer.Thumbprint(header.jwk as Record<string, string>))
             res.setHeader('Location', this.base + '/acct/' + id)
             this.Json(res, 201, { status: 'valid', orders: this.base + '/orders/' + id })
             return

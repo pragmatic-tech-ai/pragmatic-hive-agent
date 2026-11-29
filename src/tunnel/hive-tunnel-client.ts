@@ -27,12 +27,20 @@ export interface HiveTunnelOptions
     Random?: () => number
     /** How a stream reaches the target (tests); default a TCP connection. */
     Connect?: (target: TunnelTarget) => Socket
+    /** The tunnel is dropped and re-opened when the edge has sent nothing (its ping included) for this long (default 90 s). */
+    WatchdogMs?: number
+    /** Bytes written for one stream that its ingress has not taken; more resets that stream (default 4 MiB). */
+    StreamBufferBytes?: number
 }
 
 /** One open stream: its connection to the ingress. */
 class TunnelConnection
 {
     public RemoteClosed = false
+    /** The connection to the ingress was made (a stream that never connected is refused, not done). */
+    public Connected = false
+    /** Its ingress could not keep up: the stream is reset. */
+    public Overflowed = false
 
     public constructor(public readonly Socket: Socket)
     {
@@ -56,6 +64,9 @@ export class HiveTunnelClient
     public static readonly MinBackoffMs = 1000
     public static readonly MaxBackoffMs = 60_000
     public static readonly ReadyTimeoutMs = 10_000
+    public static readonly DefaultWatchdogMs = 90_000
+    public static readonly DefaultStreamBufferBytes = 4 * 1024 * 1024
+    private static readonly PingEvent = 'ping'
     private static readonly IdBytes = 4
     private static readonly MessageEvent = 'message'
     private static readonly OpenEvent = 'open'
@@ -63,7 +74,6 @@ export class HiveTunnelClient
     private static readonly ErrorEvent = 'error'
     private static readonly DataEvent = 'data'
     private static readonly EndEvent = 'end'
-    private static readonly DrainEvent = 'drain'
     private static readonly ConnectEvent = 'connect'
     private static readonly ConnectedEvent = 'tunnel-connected'
     private static readonly DroppedEvent = 'tunnel-dropped'
@@ -131,15 +141,25 @@ export class HiveTunnelClient
             const paused = new Set<Socket>()
             let ready = false
             let readyTimer: NodeJS.Timeout | undefined
+            let watchdog: NodeJS.Timeout | undefined
+            // A half-open connection never errors: the edge pings every 30 s, so silence for 90 s means the tunnel is gone.
+            const watch = (): void =>
+            {
+                clearTimeout(watchdog)
+                watchdog = setTimeout(() => ws.terminate(), o.WatchdogMs ?? T.DefaultWatchdogMs)
+            }
             ws.on(T.ErrorEvent, error => reject(error))
+            ws.on(T.PingEvent, watch)
             ws.on(T.OpenEvent, () =>
             {
+                watch()
                 ws.send(o.Signing.Sign(MessageKind.TunnelHello, TunnelHello.Create(o.Names, o.AgentVersion)).Encode())
                 readyTimer = setTimeout(() => ws.terminate(), T.ReadyTimeoutMs)
             })
             ws.on(T.CloseEvent, () =>
             {
                 clearTimeout(readyTimer)
+                clearTimeout(watchdog)
                 for (const connection of streams.values())
                 {
                     connection.Socket.destroy()
@@ -149,6 +169,7 @@ export class HiveTunnelClient
             })
             ws.on(T.MessageEvent, (data: Buffer, isBinary: boolean) =>
             {
+                watch()
                 if (isBinary)
                 {
                     this.OnData(ws, streams, data)
@@ -211,13 +232,13 @@ export class HiveTunnelClient
         socket.on(T.ErrorEvent, () => undefined)
         socket.once(T.ConnectEvent, () =>
         {
+            connection.Connected = true
             if (streams.get(frame.StreamId) === connection && ws.readyState === WebSocket.OPEN)
             {
                 ws.send(TunnelFrames.Encode(new StreamOpened(frame.StreamId)))
             }
         })
         socket.on(T.DataEvent, (chunk: Buffer) => this.Forward(ws, frame.StreamId, chunk, socket, paused))
-        socket.on(T.DrainEvent, () => ws.resume())
         socket.on(T.CloseEvent, () =>
         {
             paused.delete(socket)
@@ -226,7 +247,7 @@ export class HiveTunnelClient
                 streams.delete(frame.StreamId)
                 if (!connection.RemoteClosed && ws.readyState === WebSocket.OPEN)
                 {
-                    ws.send(TunnelFrames.Encode(new CloseStream(frame.StreamId, StreamCloseReason.Done)))
+                    ws.send(TunnelFrames.Encode(new CloseStream(frame.StreamId, HiveTunnelClient.ReasonOf(connection))))
                 }
             }
         })
@@ -242,9 +263,11 @@ export class HiveTunnelClient
             return
         }
         const connection = streams.get(data.readUInt32BE(0))
-        if (connection !== undefined && !connection.Socket.write(data.subarray(T.IdBytes)))
+        if (connection !== undefined && !connection.Socket.write(data.subarray(T.IdBytes)) && connection.Socket.writableLength > (this.options.StreamBufferBytes ?? T.DefaultStreamBufferBytes))
         {
-            ws.pause()
+            // The tunnel is never paused for one ingress connection (the edge pings, and every other stream shares it): this stream is reset.
+            connection.Overflowed = true
+            connection.Socket.destroy()
         }
     }
 
@@ -275,6 +298,16 @@ export class HiveTunnelClient
             }
             paused.clear()
         }
+    }
+
+    /** Why a stream the agent ends is over: its ingress could not be reached, could not keep up, or it simply finished. */
+    private static ReasonOf(connection: TunnelConnection): StreamCloseReason
+    {
+        if (connection.Overflowed)
+        {
+            return StreamCloseReason.Error
+        }
+        return connection.Connected ? StreamCloseReason.Done : StreamCloseReason.Refused
     }
 
     private static Dial(target: TunnelTarget): Socket

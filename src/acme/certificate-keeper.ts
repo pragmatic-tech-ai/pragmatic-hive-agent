@@ -2,7 +2,7 @@ import { ComponentReport, ComponentState } from '@pragmatic-tech-ai/pragmatic-hi
 import { HiveIdentity } from '../identity/hive-identity.js'
 import type { IHiveKube } from '../kube/hive-kube.js'
 import type { ITickTarget } from '../tick-loop.js'
-import type { IAcmeIssuer, IDnsChallengeAnswers } from './acme-issuer.js'
+import type { IAcmeIssuer, IDnsChallengeAnswers, IssuedCertificate } from './acme-issuer.js'
 import { HiveNamesState } from './hive-names-state.js'
 
 /** One certificate the keeper looks after: the name, and the namespace its `<name>-tls` Secret is written in. */
@@ -21,6 +21,19 @@ export class CertificateTarget
     private static readonly SecretSuffix = '-tls'
 }
 
+/** The CA took longer than the keeper waits for one order. */
+export class CertificateOrderTimeoutError extends Error
+{
+    private static readonly ErrorName = 'CertificateOrderTimeoutError'
+    private static readonly Text = 'the certificate order did not finish in time'
+
+    public constructor()
+    {
+        super(CertificateOrderTimeoutError.Text)
+        this.name = CertificateOrderTimeoutError.ErrorName
+    }
+}
+
 /** What the keeper logs: events and error names only, never a certificate, a key or a DNS value. */
 export interface ICertificateLog
 {
@@ -37,6 +50,8 @@ export interface CertificateKeeperOptions
     Answers: IDnsChallengeAnswers
     Log: ICertificateLog
     Now?: () => Date
+    /** An order that takes longer than this is given up (default 10 minutes), so a hung CA cannot hold the pass. */
+    OrderTimeoutMs?: number
 }
 
 /**
@@ -55,6 +70,7 @@ export class CertificateKeeper implements ITickTarget
     public static readonly DegradedBeforeMs = 14 * 86_400_000
     public static readonly RenewRetryMs = 3_600_000
     public static readonly FirstRetryMs = 60_000
+    public static readonly DefaultOrderTimeoutMs = 10 * 60_000
     /** How often the keeper looks (a failed order is not retried before its own delay). */
     public static readonly TickMs = 60_000
     private static readonly IssuedEvent = 'issued'
@@ -62,6 +78,9 @@ export class CertificateKeeper implements ITickTarget
     private readonly now: () => Date
     private readonly nextAttempt = new Map<string, number>()
     private readonly failed = new Set<string>()
+    private readonly failures = new Map<string, number>()
+    /** A certificate the CA issued whose write into the cluster failed: written again, never ordered again (duplicate-certificate limits). */
+    private readonly unwritten = new Map<string, IssuedCertificate>()
     private expiries: Readonly<Record<string, string>> = {}
 
     public constructor(private readonly options: CertificateKeeperOptions)
@@ -118,19 +137,44 @@ export class CertificateKeeper implements ITickTarget
         const o = this.options
         try
         {
-            const issued = await o.Issuer.Issue(target.Name, o.Answers)
+            const issued = this.unwritten.get(target.Name) ?? await this.Issue(target.Name)
+            this.unwritten.set(target.Name, issued)
             await o.Kube.PutTlsSecret(target.Namespace, target.SecretName, issued.CertificatePem, issued.PrivateKeyPem, HiveIdentity.Labels)
             await o.State.RecordCertificate(target.Name, issued.NotAfter)
             this.expiries = { ...this.expiries, [target.Name]: issued.NotAfter.toISOString() }
+            this.unwritten.delete(target.Name)
             this.nextAttempt.delete(target.Name)
+            this.failures.delete(target.Name)
             this.failed.delete(target.Name)
             o.Log.Event(C.IssuedEvent, target.Name)
         }
         catch (error)
         {
             this.failed.add(target.Name)
-            this.nextAttempt.set(target.Name, this.now().getTime() + (renewing ? C.RenewRetryMs : C.FirstRetryMs))
+            const failures = (this.failures.get(target.Name) ?? 0) + 1
+            this.failures.set(target.Name, failures)
+            // A name with no certificate yet backs off from a minute to an hour (a CA limits orders per hour and per week).
+            const wait = renewing ? C.RenewRetryMs : Math.min(C.RenewRetryMs, C.FirstRetryMs * 2 ** (failures - 1))
+            this.nextAttempt.set(target.Name, this.now().getTime() + wait)
             o.Log.Failed(error, target.Name)
+        }
+    }
+
+    /** The CA order for `name`, given up after the deadline. */
+    private async Issue(name: string): Promise<IssuedCertificate>
+    {
+        let timer: NodeJS.Timeout | undefined
+        const deadline = new Promise<never>((_resolve, reject) =>
+        {
+            timer = setTimeout(() => reject(new CertificateOrderTimeoutError()), this.options.OrderTimeoutMs ?? CertificateKeeper.DefaultOrderTimeoutMs)
+        })
+        try
+        {
+            return await Promise.race([this.options.Issuer.Issue(name, this.options.Answers), deadline])
+        }
+        finally
+        {
+            clearTimeout(timer)
         }
     }
 

@@ -28,13 +28,13 @@ name, when its certificate expires: a date, never a key) and then:
 - **Certificates** (`src/acme/`): `CertificateKeeper` orders a publicly trusted certificate for each name over ACME DNS-01
   (`acme-client`; the platform publishes the TXT record: `DnsChallengeRequest`/`Ready`/`Clear`, only for this hive's own names), with
   an ECDSA P-256 key generated in memory and written once into the Secret `<name>-tls` (created, or patched; never read back);
-  renews 30 days before expiry with a new key; a failing renewal keeps the certificate in place, is retried hourly and the component
+  one CA account for the process; renews 30 days before expiry with a new key; a certificate issued but not yet written is written again, never ordered again; a name with no certificate backs off from a minute to an hour; a failing renewal keeps the certificate in place, is retried hourly and the component
   `pragmatic-certificates` reports `degraded` from 14 days before expiry. `PRAGMATIC_AGENT_ACME_DIRECTORY` (default Let's Encrypt
   production; the chart sets it, staging for a first run).
 - **Tunnel** (`src/tunnel/`): a relayed hive's cluster needs no public address. `HiveTunnelClient` opens
   `wss://<channel>/agent/v2/tunnel`, sends a signed `TunnelHello` with the two names, and forwards each stream the edge opens to the
   ingress controller (`PRAGMATIC_AGENT_TUNNEL_TARGET`, default `ingress-nginx-controller.ingress-nginx.svc:443`) with the client's TLS
-  untouched; back-off 1 s to 60 s with jitter; 64 streams at most. A Hosted hive's tunnel is its host agent's, and a hive on its own
+  untouched; back-off 1 s to 60 s with jitter; 64 streams at most; the tunnel is never paused for one slow ingress connection (that stream is reset past 4 MiB unwritten) and is dropped and re-opened when the edge has been silent for 90 s (it pings every 30 s). A Hosted hive's tunnel is its host agent's, and a hive on its own
   domain or on a plain hive subdomain runs none.
 
 ## Development

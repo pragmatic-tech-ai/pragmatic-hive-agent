@@ -231,6 +231,63 @@ describe('CertificateKeeper', () =>
         assert.equal(world.Keeper.Report().State, ComponentState.Degraded)
     })
 
+    it('one CA account serves every order of the process, and a certificate whose write failed is written again, never ordered again', async () =>
+    {
+        const world = await started()
+        world.Kube.FailTlsWrite = true
+        await world.Keeper.Tick()
+        assert.equal(world.Acme.Orders.length, 2)
+        world.Kube.FailTlsWrite = false
+        world.Now = new Date(world.Now.getTime() + 61_000)
+        await world.Keeper.Tick()
+        assert.equal(world.Acme.Orders.length, 2, 'the issued certificates were kept in memory and written, not ordered a second time')
+        assert.equal(world.Kube.TlsWrites.length, 2)
+        world.AdvanceDays(61)
+        await world.Keeper.Tick()
+        assert.equal(world.Acme.Orders.length, 4, 'a renewal is a new order')
+        assert.equal(world.Acme.AccountKeys.size, 1, 'one account for all four orders')
+    })
+
+    it('a name with no certificate backs off from a minute to an hour', async () =>
+    {
+        const world = await started()
+        world.Channel.Down = true
+        const attemptsAt = async (afterMs: number): Promise<number> =>
+        {
+            world.Now = new Date(world.Now.getTime() + afterMs)
+            await world.Keeper.Tick()
+            return world.Channel.Requests
+        }
+        const first = await attemptsAt(0)
+        assert.equal(first, 2, 'both names tried')
+        assert.equal(await attemptsAt(30_000), 2, 'inside the first minute')
+        const second = await attemptsAt(31_000)
+        assert.equal(second, 4, 'after a minute: tried again')
+        assert.equal(await attemptsAt(90_000), 4, 'the second wait is two minutes')
+        assert.equal(await attemptsAt(31_000), 6, 'two minutes passed')
+        for (let step = 0; step < 8; step += 1)
+        {
+            await attemptsAt(61 * 60_000)
+        }
+        const before = world.Channel.Requests
+        assert.equal(await attemptsAt(30 * 60_000), before, 'never more often than hourly')
+    })
+
+    it('an order the CA never finishes is given up, and the pass ends', async () =>
+    {
+        const world = await started()
+        const hung = { Issue: (): Promise<never> => new Promise<never>(() => undefined) }
+        const keeper = new CertificateKeeper({
+            Targets: [new CertificateTarget(KeeperWorld.Console, 'pragmatic-system')], Kube: world.Kube, State: world.State, Issuer: hung,
+            Answers: { Publish: () => Promise.resolve(), Clear: () => Promise.resolve() }, Log: world.Log, Now: () => world.Now, OrderTimeoutMs: 150,
+        })
+        const started_ = Date.now()
+        await keeper.Tick()
+        assert.ok(Date.now() - started_ < 3000)
+        assert.equal(keeper.Report().State, ComponentState.Degraded)
+        assert.ok(world.Log.Lines.some(line => line.includes('CertificateOrderTimeoutError')))
+    })
+
     it('the certificate expiry in the secret is the one the CA gave', async () =>
     {
         const world = await started()

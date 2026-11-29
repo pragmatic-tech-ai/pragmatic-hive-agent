@@ -4,7 +4,7 @@ import { createServer, type Server, type Socket } from 'node:net'
 import { once } from 'node:events'
 import { WebSocketServer, type WebSocket } from 'ws'
 import {
-    CloseStream, ConsoleAddress, HiveLevel, MessageKind, OpenStream, SignedEnvelope, StreamCloseReason, StreamOpened, TunnelFrames, TunnelHello, TunnelReady,
+    CloseStream, ConsoleAddress, HiveLevel, MessageKind, OpenStream, SignedEnvelope, StreamCloseReason, StreamOpened, TunnelFrames, TunnelHello, TunnelReady, type TunnelFrame,
 } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
 import { FakeAgentChannel, FakeClock, FakeHiveAgent, FakePlatform } from '@pragmatic-tech-ai/pragmatic-hive-protocol/testing'
 import { HiveSigning } from '../../identity/hive-signing.js'
@@ -67,9 +67,17 @@ class FakeIngress
     public readonly Received: Buffer[] = []
     public readonly Sockets: Socket[] = []
     public Port = 0
+    /** The first connection never reads what it is sent (a stuck ingress). */
+    public StallFirst = false
     private readonly server: Server = createServer(socket =>
     {
         this.Sockets.push(socket)
+        if (this.StallFirst && this.Sockets.length === 1)
+        {
+            socket.pause()
+            socket.on('error', () => undefined)
+            return
+        }
         socket.on('data', (chunk: Buffer) =>
         {
             this.Received.push(chunk)
@@ -132,6 +140,8 @@ class TunnelWorld
     public Client!: HiveTunnelClient
     public Signer!: FakeHiveAgent
 
+    public Options: { WatchdogMs?: number, StreamBufferBytes?: number } = {}
+
     public async Start(random: () => number = () => 0.5): Promise<void>
     {
         await this.Edge.Start()
@@ -144,7 +154,7 @@ class TunnelWorld
         const signing = new HiveSigning(this.Signer.Key, this.Signer.Self.Id, new FakeHiveKube(), 'pragmatic-system', clock)
         this.Client = new HiveTunnelClient({
             Url: this.Edge.Url, Signing: signing, Names: [TunnelWorld.Console, TunnelWorld.Idp], Target: new TunnelTarget('127.0.0.1', this.Ingress.Port), AgentVersion: '0.1.14',
-            Log: this.Log, Delay: this.Delay, Random: random,
+            Log: this.Log, Delay: this.Delay, Random: random, ...this.Options,
         })
     }
 
@@ -177,10 +187,11 @@ describe('HiveTunnelClient', () =>
         }
     })
 
-    async function started(random?: () => number): Promise<TunnelWorld>
+    async function started(random?: () => number, setup?: (world: TunnelWorld) => void): Promise<TunnelWorld>
     {
         const world = new TunnelWorld()
         worlds.push(world)
+        setup?.(world)
         await world.Start(random)
         void world.Client.Run()
         await TunnelWorld.Until(() => world.Edge.Sessions.length === 1 && world.Log.Events.includes('tunnel-connected'))
@@ -259,6 +270,75 @@ describe('HiveTunnelClient', () =>
         await TunnelWorld.Until(() => ingressSocket.destroyed)
         assert.deepEqual(world.Delay.Waits.slice(0, 1), [500], 'a good session starts again from the shortest wait (1 s spread over 50-100%)')
         assert.ok(world.Log.Events.includes('tunnel-dropped'))
+    })
+
+    it('an ingress that cannot keep up gets its stream reset; the tunnel is never paused for it and another stream goes on', async () =>
+    {
+        const world = await started(undefined, w =>
+        {
+            w.Ingress.StallFirst = true
+            w.Options = { StreamBufferBytes: 300_000 }
+        })
+        const ws = world.Edge.Sessions[0] as WebSocket
+        const opened = world.Edge.Next(ws)
+        ws.send(TunnelFrames.Encode(new OpenStream(1, TunnelWorld.Console)))
+        await opened
+        const seen: TunnelFrame[] = []
+        ws.on('message', (data: Buffer, isBinary: boolean) =>
+        {
+            if (!isBinary)
+            {
+                seen.push(TunnelFrames.Decode(data.toString()))
+            }
+        })
+        for (let index = 0; index < 60; index += 1)
+        {
+            ws.send(FakeEdge.Frame(1, Buffer.alloc(60_000, 3)), { binary: true })
+        }
+        await TunnelWorld.Until(() => seen.some(frame => frame instanceof CloseStream && frame.StreamId === 1 && frame.Reason === StreamCloseReason.Error), 5000)
+        assert.equal(ws.readyState, 1, 'the tunnel is still open')
+        const second = world.Edge.Next(ws)
+        ws.send(TunnelFrames.Encode(new OpenStream(2, TunnelWorld.Idp)))
+        assert.deepEqual(TunnelFrames.Decode((await second).Text as string).ToJson(), new StreamOpened(2).ToJson())
+        const echo = world.Edge.Next(ws)
+        ws.send(FakeEdge.Frame(2, Buffer.from('still works')), { binary: true })
+        assert.equal(((await echo).Binary as Buffer).subarray(4).toString(), 'echo:still works')
+    })
+
+    it('a stream whose ingress cannot be reached is refused, not done', async () =>
+    {
+        const world = await started()
+        const ws = world.Edge.Sessions[0] as WebSocket
+        await world.Ingress.Stop()
+        const answer = world.Edge.Next(ws)
+        ws.send(TunnelFrames.Encode(new OpenStream(1, TunnelWorld.Console)))
+        const frame = TunnelFrames.Decode((await answer).Text as string)
+        assert.ok(frame instanceof CloseStream && frame.Reason === StreamCloseReason.Refused)
+    })
+
+    it('a tunnel the edge falls silent on (a half-open connection) is dropped and opened again', async () =>
+    {
+        const world = await started(() => 0, w =>
+        {
+            w.Options = { WatchdogMs: 200 }
+        })
+        assert.equal(world.Edge.Sessions.length, 1)
+        await TunnelWorld.Until(() => world.Edge.Sessions.length === 2, 3000)
+        assert.ok(world.Log.Events.includes('tunnel-dropped'))
+    })
+
+    it('an edge that pings keeps the tunnel up', async () =>
+    {
+        const world = await started(undefined, w =>
+        {
+            w.Options = { WatchdogMs: 300 }
+        })
+        const ws = world.Edge.Sessions[0] as WebSocket
+        const pinger = setInterval(() => ws.ping(), 100)
+        await new Promise(resolve => setTimeout(resolve, 800))
+        clearInterval(pinger)
+        assert.equal(world.Edge.Sessions.length, 1)
+        assert.equal(ws.readyState, 1)
     })
 
     it('waits longer after each failed attempt, up to a minute, spread by jitter', () =>

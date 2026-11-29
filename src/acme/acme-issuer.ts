@@ -24,14 +24,16 @@ export interface IAcmeIssuer
 }
 
 /**
- * ACME (RFC 8555) over `acme-client` against one directory (Let's Encrypt production by default): a fresh account key
- * and a fresh ECDSA P-256 certificate key for every order, both only in memory; DNS-01 only, answered through the
+ * ACME (RFC 8555) over `acme-client` against one directory (Let's Encrypt production by default): one account key for the
+ * process and a fresh ECDSA P-256 certificate key for every order, both only in memory; DNS-01 only, answered through the
  * platform. The certificate key is returned to the caller, which writes it once into the cluster and keeps nothing.
  */
 export class AcmeClientIssuer implements IAcmeIssuer
 {
     private static readonly Curve = 'P-256'
     private static readonly Dns01 = 'dns-01'
+
+    private client: acme.Client | undefined
 
     public constructor(private readonly directoryUrl: string, private readonly email: string | undefined = undefined)
     {
@@ -40,8 +42,9 @@ export class AcmeClientIssuer implements IAcmeIssuer
     public async Issue(name: string, answers: IDnsChallengeAnswers): Promise<IssuedCertificate>
     {
         const C = AcmeClientIssuer
-        const accountKey = await acme.crypto.createPrivateEcdsaKey(C.Curve)
-        const client = new acme.Client({ directoryUrl: this.directoryUrl, accountKey })
+        // One account for the life of the process: an account per order would spend the CA limit of new accounts per address.
+        this.client ??= new acme.Client({ directoryUrl: this.directoryUrl, accountKey: await acme.crypto.createPrivateEcdsaKey(C.Curve) })
+        const client = this.client
         const certificateKey = await acme.crypto.createPrivateEcdsaKey(C.Curve)
         const [, csr] = await acme.crypto.createCsr({ commonName: name, altNames: [name] }, certificateKey)
         const chain = await client.auto({
