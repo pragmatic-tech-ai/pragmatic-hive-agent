@@ -1,4 +1,5 @@
 import { KubeWorkloadKind } from '../kube/hive-kube.js'
+import type { ConnectedSettings } from '../enrolment/connected-settings.js'
 
 /** One engine component's workload: where it runs, what kind it is, its name, the container that runs its image. */
 export class EngineWorkload
@@ -24,6 +25,18 @@ export class EngineWorkloads
     public constructor(workloads: readonly EngineWorkload[])
     {
         this.byComponent = new Map(workloads.map(workload => [workload.Component, workload]))
+    }
+
+    /** The engine's workloads as the chart named them in the agent's settings (the agent's own, when it names its Deployment). */
+    public static From(settings: ConnectedSettings): EngineWorkloads
+    {
+        const W = EngineWorkloads
+        return new EngineWorkloads([
+            new EngineWorkload(W.ConsoleComponent, settings.Namespace, KubeWorkloadKind.Deployment, settings.ConsoleDeployment, undefined),
+            new EngineWorkload(W.IdpComponent, settings.IdpNamespace, KubeWorkloadKind.Deployment, settings.IdpDeployment, undefined),
+            new EngineWorkload(W.PostgresComponent, settings.Namespace, KubeWorkloadKind.StatefulSet, settings.PostgresStatefulSet, undefined),
+            ...(settings.AgentDeployment === undefined ? [] : [new EngineWorkload(W.AgentComponent, settings.Namespace, KubeWorkloadKind.Deployment, settings.AgentDeployment, undefined)]),
+        ])
     }
 
     public Of(component: string): EngineWorkload | undefined

@@ -72,13 +72,7 @@ export class IntentLoop
     public static async Compose(parts: IntentLoopParts): Promise<{ Puller: IntentPuller, Store: IntentStore }>
     {
         const s = parts.Settings
-        const W = EngineWorkloads
-        const workloads = new EngineWorkloads([
-            new EngineWorkload(W.ConsoleComponent, s.Namespace, KubeWorkloadKind.Deployment, s.ConsoleDeployment, undefined),
-            new EngineWorkload(W.IdpComponent, s.IdpNamespace, KubeWorkloadKind.Deployment, s.IdpDeployment, undefined),
-            new EngineWorkload(W.PostgresComponent, s.Namespace, KubeWorkloadKind.StatefulSet, s.PostgresStatefulSet, undefined),
-            ...(s.AgentDeployment === undefined ? [] : [new EngineWorkload(W.AgentComponent, s.Namespace, KubeWorkloadKind.Deployment, s.AgentDeployment, undefined)]),
-        ])
+        const workloads = EngineWorkloads.From(s)
         const store = new IntentStore(parts.Kube, s.Namespace)
         await store.Load()
         const watch = new RolloutWatch({ TimeoutMs: s.RolloutTimeoutMs, PollMs: RolloutWatch.DefaultPollMs })

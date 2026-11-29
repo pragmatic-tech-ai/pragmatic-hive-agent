@@ -109,6 +109,12 @@ export interface IHiveKube
      * only the certificate Secrets by name, never get them): created, or, when it exists, its data patched.
      */
     PutTlsSecret(namespace: string, name: string, certificatePem: string, privateKeyPem: string, labels: Readonly<Record<string, string>>): Promise<void>
+    /**
+     * Writes a `kubernetes.io/dockerconfigjson` Secret without reading anything back (C3.5: the image proxy's pull secret, in
+     * the engine's namespace and each environment's): created, or, when it exists, its data patched. The agent's Role may
+     * create Secrets and patch this one by name, never get it.
+     */
+    PutDockerConfigSecret(namespace: string, name: string, dockerConfigJson: string, labels: Readonly<Record<string, string>>): Promise<void>
     /** Replaces the Secret's data (its own identity Secret only, by the agent's Role). */
     ReplaceSecret(namespace: string, name: string, data: Readonly<Record<string, string>>, labels: Readonly<Record<string, string>>): Promise<void>
 }
@@ -198,6 +204,8 @@ export class InClusterHiveKube extends InClusterK8sApi implements IHiveKube
     private static readonly ConfigMapKind = 'ConfigMap'
     private static readonly OpaqueType = 'Opaque'
     private static readonly TlsType = 'kubernetes.io/tls'
+    private static readonly DockerConfigType = 'kubernetes.io/dockerconfigjson'
+    private static readonly DockerConfigKey = '.dockerconfigjson'
     private static readonly TlsCertKey = 'tls.crt'
     private static readonly TlsKeyKey = 'tls.key'
     private static readonly MergePatch = 'application/merge-patch+json'
@@ -352,6 +360,20 @@ export class InClusterHiveKube extends InClusterK8sApi implements IHiveKube
             [K.TlsKeyKey]: Buffer.from(privateKeyPem, K.Utf8).toString(K.Base64),
         }
         const created = await this.Send(K.Post, K.Collection(K.SecretPath, namespace), JSON.stringify({ apiVersion: K.V1, kind: K.SecretKind, type: K.TlsType, metadata: { name, namespace, labels }, data }), K.Json)
+        if (created.status !== K.Conflict)
+        {
+            K.RequireOk(created.status)
+            return
+        }
+        const patched = await this.Send(K.Patch, K.Named(K.SecretPath, namespace, name), JSON.stringify({ metadata: { labels }, data }), K.MergePatch)
+        K.RequireOk(patched.status)
+    }
+
+    public async PutDockerConfigSecret(namespace: string, name: string, dockerConfigJson: string, labels: Readonly<Record<string, string>>): Promise<void>
+    {
+        const K = InClusterHiveKube
+        const data = { [K.DockerConfigKey]: Buffer.from(dockerConfigJson, K.Utf8).toString(K.Base64) }
+        const created = await this.Send(K.Post, K.Collection(K.SecretPath, namespace), JSON.stringify({ apiVersion: K.V1, kind: K.SecretKind, type: K.DockerConfigType, metadata: { name, namespace, labels }, data }), K.Json)
         if (created.status !== K.Conflict)
         {
             K.RequireOk(created.status)

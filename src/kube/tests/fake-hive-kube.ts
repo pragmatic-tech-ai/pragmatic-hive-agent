@@ -99,6 +99,21 @@ export class FakeHiveKube implements IHiveKube
         this.TlsSecrets.set(FakeHiveKube.Key(namespace, name), { Certificate: certificatePem, PrivateKey: privateKeyPem })
     }
 
+    /** Every pull secret written, in order, as `<namespace>/<name>`, and what each holds (the last write). */
+    public readonly PullSecretWrites: string[] = []
+    public readonly PullSecrets = new Map<string, string>()
+    public FailPullWriteIn: string | undefined
+
+    public async PutDockerConfigSecret(namespace: string, name: string, dockerConfigJson: string): Promise<void>
+    {
+        if (this.FailPullWriteIn === namespace)
+        {
+            throw new Error('kubernetes API request failed with status 403')
+        }
+        this.PullSecretWrites.push(FakeHiveKube.Key(namespace, name))
+        this.PullSecrets.set(FakeHiveKube.Key(namespace, name), dockerConfigJson)
+    }
+
     public async DeleteSecret(namespace: string, name: string): Promise<void>
     {
         this.Secrets.delete(FakeHiveKube.Key(namespace, name))

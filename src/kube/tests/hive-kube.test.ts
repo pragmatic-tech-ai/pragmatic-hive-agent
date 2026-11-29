@@ -58,6 +58,21 @@ describe('InClusterHiveKube', () =>
         assert.equal(Buffer.from(patched.data['tls.key'] as string, 'base64').toString(), 'KEY2')
     })
 
+    it('writes the image pull Secret by creating it as dockerconfigjson, or patching its data when it exists, and never reads it', async () =>
+    {
+        const kube = new RecordingHiveKube([{ status: 201, body: {} }, { status: 409, body: {} }, { status: 200, body: {} }, { status: 403, body: {} }])
+        await kube.PutDockerConfigSecret('pragmatic-env-prod', 'pragmatic-registry', '{"auths":{}}', { a: 'b' })
+        await kube.PutDockerConfigSecret('pragmatic-env-prod', 'pragmatic-registry', '{"auths":{"x":{}}}', { a: 'b' })
+        await assert.rejects(kube.PutDockerConfigSecret('pragmatic-env-prod', 'pragmatic-registry', '{}', {}), /status 403/)
+        assert.deepEqual(kube.Requests.slice(0, 3).map(request => request.Method), ['POST', 'POST', 'PATCH'])
+        const created = JSON.parse(kube.Requests[0]?.Body ?? '{}') as { type: string, data: Record<string, string> }
+        assert.equal(created.type, 'kubernetes.io/dockerconfigjson')
+        assert.equal(Buffer.from(created.data['.dockerconfigjson'] as string, 'base64').toString(), '{"auths":{}}')
+        assert.equal(kube.Requests[2]?.Path, '/api/v1/namespaces/pragmatic-env-prod/secrets/pragmatic-registry')
+        const patched = JSON.parse(kube.Requests[2]?.Body ?? '{}') as { data: Record<string, string> }
+        assert.equal(Buffer.from(patched.data['.dockerconfigjson'] as string, 'base64').toString(), '{"auths":{"x":{}}}')
+    })
+
     it('deletes a Secret by name; a 404 is done, any other failure throws', async () =>
     {
         const kube = new RecordingHiveKube([{ status: 200, body: {} }, { status: 404, body: {} }, { status: 403, body: {} }])

@@ -31,6 +31,12 @@ import { PlatformDnsAnswers } from '../acme/platform-dns-answers.js'
 import { HiveTunnelClient, type ITunnelLog } from '../tunnel/hive-tunnel-client.js'
 import { TunnelTarget } from '../tunnel/tunnel-target.js'
 import { TunnelUrl } from '../tunnel/tunnel-url.js'
+import { EngineWorkloads } from '../intents/engine-workloads.js'
+import { RolloutWatch } from '../intents/rollout-watch.js'
+import { EngineRepointer, type IRepointLog } from '../registry/engine-repointer.js'
+import { PlatformRegistryGrants } from '../registry/platform-registry-grants.js'
+import { ProxyRegistryProbe } from '../registry/registry-probe.js'
+import { RegistryGrantKeeper, type IRegistryLog } from '../registry/registry-grant-keeper.js'
 
 /** The connected agent's log lines: events and codes only. */
 class ConnectedLog implements IInternalApiLog, IReportLog, IServiceAccountKeysLog
@@ -123,6 +129,24 @@ class CertificateLog implements ICertificateLog
     {
         const C = CertificateLog
         this.logger.Error(C.FailedLine, { [C.EventKey]: C.FailedEvent, [C.NameKey]: name, [C.ErrorKey]: error instanceof Error ? error.name : C.UnknownError })
+    }
+}
+
+/** The pull-secret keeper's and the re-pointer's log lines: events and workload names only, never a grant. */
+class RegistryLog implements IRegistryLog, IRepointLog
+{
+    private static readonly EventKey = 'event'
+    private static readonly WorkloadKey = 'workload'
+    private static readonly RegistryLine = 'registry: '
+
+    public constructor(private readonly logger: ILogger)
+    {
+    }
+
+    public Event(event: string, workload?: string): void
+    {
+        const R = RegistryLog
+        this.logger.Info(R.RegistryLine + event, workload === undefined ? { [R.EventKey]: event } : { [R.EventKey]: event, [R.WorkloadKey]: workload })
     }
 }
 
@@ -247,9 +271,10 @@ export class ConnectedAgent
                 Kube: kube, State: names, Issuer: new AcmeClientIssuer(AcmeDirectory.Of(env)), Answers: new PlatformDnsAnswers(signing, channel, () => trust.Verifier()), Log: new CertificateLog(logger),
             })
             : undefined
+        const environments = hosted !== undefined ? new DeploymentEnvironmentSource(new InClusterK8sApi(), installHive) : new ConsoleEnvironmentSource(settings.ConsoleIntentUrl, settings.ConsoleTokenFile)
         const reporter: HiveReporter = new HiveReporter({
             Signing: signing, Intents: loop?.Store, Enrolment: record, Channel: channel, Kube: kube,
-            Environments: hosted !== undefined ? new DeploymentEnvironmentSource(new InClusterK8sApi(), installHive) : new ConsoleEnvironmentSource(settings.ConsoleIntentUrl, settings.ConsoleTokenFile),
+            Environments: environments,
             EngineVersion: settings.EngineVersion, Log: log, Own: keeper === undefined ? [] : [{ Report: () => keeper.Report() }],
             Workloads: [
                 new ReportedWorkload(C.ConsoleComponent, settings.Namespace, KubeWorkloadKind.Deployment, settings.ConsoleDeployment),
@@ -276,6 +301,14 @@ export class ConnectedAgent
         {
             void TickLoop.For({ PollMs: CertificateKeeper.TickMs, MaxBackoffMs: CertificateKeeper.TickMs }, keeper).Run()
         }
+        // The image proxy (C3.5): the pull secret in every managed namespace, kept current, and the engine's one move to the proxy
+        // (an Enrolled or Delegated engine only: a Hosted one is placed by the platform's push).
+        const registryLog = new RegistryLog(logger)
+        const registry = new RegistryGrantKeeper({
+            Grants: new PlatformRegistryGrants(signing, channel, () => trust.Verifier()), Kube: kube, Namespace: settings.Namespace, Environments: environments, Clock: clock, Log: registryLog,
+            ...(hosted !== undefined ? {} : { Repointer: new EngineRepointer(kube, EngineWorkloads.From(settings), new ProxyRegistryProbe(), new RolloutWatch({ TimeoutMs: settings.RolloutTimeoutMs, PollMs: RolloutWatch.DefaultPollMs }), registryLog) }),
+        })
+        void TickLoop.For({ PollMs: RegistryGrantKeeper.TickMs, MaxBackoffMs: RegistryGrantKeeper.TickMs }, registry).Run()
         if (hiveNames?.NeedsTunnel(hosted !== undefined) === true)
         {
             void new HiveTunnelClient({

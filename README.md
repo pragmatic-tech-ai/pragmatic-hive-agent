@@ -31,6 +31,12 @@ name, when its certificate expires: a date, never a key) and then:
   one CA account for the process; renews 30 days before expiry with a new key; a certificate issued but not yet written is written again, never ordered again; a name with no certificate backs off from a minute to an hour; a failing renewal keeps the certificate in place, is retried hourly and the component
   `pragmatic-certificates` reports `degraded` from 14 days before expiry. `PRAGMATIC_AGENT_ACME_DIRECTORY` (default Let's Encrypt
   production; the chart sets it, staging for a first run).
+- **Image proxy** (`src/registry/`): `RegistryGrantKeeper` asks the platform for a pull grant (`RegistryGrantRequest`, 24 h) at start and
+  again 12 h before it expires, and writes the Secret `pragmatic-registry` (`kubernetes.io/dockerconfigjson`, user `hive-<id>`, the grant as the
+  password; created or patched, never read back) into the engine's namespace and every environment's `pragmatic-env-<name>`; a new environment
+  gets it at the next tick. At the first grant `EngineRepointer` moves each engine workload's `ghcr.io/pragmatic-tech-ai/<app>@sha256:<d>` images to
+  `registry.pragmatic-tech.ai/...@sha256:<d>` (digest unchanged, images only, one roll per workload, the agent's own last), after the proxy served
+  each image to the hive. A hive the platform will not grant (revoked) is left running as it is and asked again hourly.
 - **Tunnel** (`src/tunnel/`): a relayed hive's cluster needs no public address. `HiveTunnelClient` opens
   `wss://<channel>/agent/v2/tunnel`, sends a signed `TunnelHello` with the two names, and forwards each stream the edge opens to the
   ingress controller (`PRAGMATIC_AGENT_TUNNEL_TARGET`, default `ingress-nginx-controller.ingress-nginx.svc:443`) with the client's TLS
