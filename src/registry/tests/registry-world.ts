@@ -122,7 +122,7 @@ export class KeeperWorld
     public Keeper(withRepointer: boolean = true): RegistryGrantKeeper
     {
         return new RegistryGrantKeeper({
-            Grants: this.Grants, Kube: this.Kube, Namespace: KeeperWorld.Namespace, Environments: this.Environments, Clock: this.Clock, Log: this.Events,
+            Grants: this.Grants, Kube: this.Kube, Namespaces: [KeeperWorld.Namespace, KeeperWorld.IdpNamespace], Environments: this.Environments, Clock: this.Clock, Log: this.Events,
             ...(withRepointer ? { Repointer: this.Repointer() } : {}),
         })
     }

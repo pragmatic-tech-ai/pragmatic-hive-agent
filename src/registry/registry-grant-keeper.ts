@@ -21,8 +21,8 @@ export interface RegistryGrantKeeperParts
 {
     Grants: IRegistryGrants
     Kube: IHiveKube
-    /** The engine's namespace (`pragmatic-system`): its Secret is written there. */
-    Namespace: string
+    /** The engine's namespaces (`pragmatic-system` and the sign-in service's): the Secret is written in each. */
+    Namespaces: readonly string[]
     /** The hive's environments: each gets the Secret in `pragmatic-env-<name>`. */
     Environments: IEnvironmentSource
     /** Absent for a Hosted hive: the platform places its images itself. */
@@ -34,7 +34,7 @@ export interface RegistryGrantKeeperParts
 /**
  * Keeps the hive's image pull secret current (C3.5). At start, and again 12 hours before the grant runs out (a grant
  * lasts 24), it asks the platform for a grant over the signed channel and writes the Secret `pragmatic-registry`
- * (`kubernetes.io/dockerconfigjson`, user `hive-<id>`, the grant as the password) into the engine's namespace and every
+ * (`kubernetes.io/dockerconfigjson`, user `hive-<id>`, the grant as the password) into the engine's namespaces and every
  * environment's `pragmatic-env-<name>` namespace, created or patched and never read back. An environment that appears
  * later gets the Secret at the next tick, from the grant in hand. The first grant also starts the engine's move to the
  * proxy (EngineRepointer; again at a later tick while a workload is still pending). A platform that answers no grant (a
@@ -122,7 +122,7 @@ export class RegistryGrantKeeper
     private async WriteMissing(access: RegistryAccess): Promise<void>
     {
         const K = RegistryGrantKeeper
-        const namespaces = [this.parts.Namespace, ...(await this.parts.Environments.Environments()).map(environment => K.NamespacePrefix + environment.Name)]
+        const namespaces = [...this.parts.Namespaces, ...(await this.parts.Environments.Environments()).map(environment => K.NamespacePrefix + environment.Name)]
         const labels = { [K.ManagedByLabel]: K.ManagedBy }
         const json = access.DockerConfigJson()
         for (const namespace of namespaces)

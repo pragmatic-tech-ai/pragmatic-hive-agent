@@ -305,7 +305,7 @@ export class ConnectedAgent
         // (an Enrolled or Delegated engine only: a Hosted one is placed by the platform's push).
         const registryLog = new RegistryLog(logger)
         const registry = new RegistryGrantKeeper({
-            Grants: new PlatformRegistryGrants(signing, channel, () => trust.Verifier()), Kube: kube, Namespace: settings.Namespace, Environments: environments, Clock: clock, Log: registryLog,
+            Grants: new PlatformRegistryGrants(signing, channel, () => trust.Verifier()), Kube: kube, Namespaces: [settings.Namespace, settings.IdpNamespace], Environments: environments, Clock: clock, Log: registryLog,
             ...(hosted !== undefined ? {} : { Repointer: new EngineRepointer(kube, EngineWorkloads.From(settings), new ProxyRegistryProbe(), new RolloutWatch({ TimeoutMs: settings.RolloutTimeoutMs, PollMs: RolloutWatch.DefaultPollMs }), registryLog) }),
         })
         void TickLoop.For({ PollMs: RegistryGrantKeeper.TickMs, MaxBackoffMs: RegistryGrantKeeper.TickMs }, registry).Run()

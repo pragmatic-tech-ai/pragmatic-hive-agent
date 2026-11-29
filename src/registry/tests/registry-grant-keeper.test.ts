@@ -8,6 +8,7 @@ class KeeperCases
 {
     public static readonly Hour = 3_600_000
     public static readonly System = FakeHiveKube.Key('pragmatic-system', 'pragmatic-registry')
+    public static readonly Idp = FakeHiveKube.Key('pragmatic-idp-acme', 'pragmatic-registry')
 
     public static Env(name: string): string
     {
@@ -29,7 +30,7 @@ describe('RegistryGrantKeeper', () =>
         const world = new KeeperWorld()
         world.Environments.Names = ['prod', 'dev']
         await world.Keeper(false).Tick()
-        assert.deepEqual([...world.Kube.PullSecretWrites].sort(), [K.System, K.Env('dev'), K.Env('prod')].sort())
+        assert.deepEqual([...world.Kube.PullSecretWrites].sort(), [K.System, K.Idp, K.Env('dev'), K.Env('prod')].sort(), 'the engine, the sign-in service and each environment')
         assert.equal(world.Kube.SecretReads, 0)
         const config = K.Config(world, K.System)
         const entry = config.auths['registry.pragmatic-tech.ai']
@@ -57,7 +58,7 @@ describe('RegistryGrantKeeper', () =>
         const second = K.Config(world, K.System).auths['registry.pragmatic-tech.ai']?.password
         assert.notEqual(second, first)
         assert.equal(K.Config(world, K.Env('prod')).auths['registry.pragmatic-tech.ai']?.password, second, 'every namespace got the new grant')
-        assert.equal(world.Kube.PullSecretWrites.length, 4)
+        assert.equal(world.Kube.PullSecretWrites.length, 6)
     })
 
     it('a revoked hive keeps running its pods and stops renewing', async () =>

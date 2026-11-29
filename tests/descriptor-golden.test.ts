@@ -14,7 +14,7 @@ class DescriptorGoldenFixture
     public static readonly App = ReleaseApp.HiveAgent
     public static readonly Golden = join(DescriptorGoldenFixture.Here, '..', 'src', 'tests', 'fixtures', 'pragmatic-hive-agent.component.json')
     /** The same pin as src/tests/hive-agent-component.test.ts. */
-    public static readonly PinnedDigest = 'sha256:01ff17c9e7fbb2aa60380a2ab4dc3416d3dd5b9823b2f219c57e2dc2226840e8'
+    public static readonly PinnedDigest = 'sha256:e029474781fa1d5c6b202264823a3602d8d2f519c1ccb8548bd211920be42394'
     public static readonly PackageJson = join(DescriptorGoldenFixture.Here, '..', 'package.json')
     public static readonly Utf8 = 'utf8'
 
