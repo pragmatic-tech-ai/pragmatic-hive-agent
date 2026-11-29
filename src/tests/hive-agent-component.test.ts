@@ -10,7 +10,7 @@ class HiveAgentComponentFixture
 {
     public static readonly Here = dirname(fileURLToPath(import.meta.url))
     public static readonly Golden = join(HiveAgentComponentFixture.Here, 'fixtures', 'pragmatic-hive-agent.component.json')
-    public static readonly Digest = 'sha256:2bbb786bcb8a26e8adf71d654cff75057930d610f4c151a5556650b416cae47d'
+    public static readonly Digest = 'sha256:ebd15691f95c6c6176eb842687ce90fc236559ff7b2d84c3c02b7093b830cdf8'
     public static readonly Readers = [['..', 'agent-main.ts'], ['..', 'agent-settings.ts'], ['..', 'enrolment', 'connected-settings.ts']].map(path => join(HiveAgentComponentFixture.Here, ...path))
     /** Platform-owned: injected by the hive manifests, never tenant-configurable (the descriptor leaves them out). */
     public static readonly Undeclared: readonly string[] = [

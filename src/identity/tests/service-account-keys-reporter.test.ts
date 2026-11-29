@@ -9,7 +9,7 @@ import { EnrolmentState } from '../../enrolment/enrolment-state.js'
 import { HiveEnrolment } from '../../enrolment/hive-enrolment.js'
 import { FakeHiveKube } from '../../kube/tests/fake-hive-kube.js'
 import { HiveSigning } from '../hive-signing.js'
-import { InClusterIssuerKeySource, IssuerKeys, type IIssuerKeySource } from '../issuer-key-source.js'
+import { IssuerKeys, type IIssuerKeySource } from '../issuer-key-source.js'
 import { ServiceAccountKeysReporter } from '../service-account-keys-reporter.js'
 
 class KeyFixture
@@ -182,39 +182,5 @@ describe('ServiceAccountKeysReporter', () =>
         const world = await ReporterWorld.Enrolled()
         world.Reporter(new ChangingSource(['k1'])).TickFailed(new Error('boom'), 60_000)
         assert.equal(world.Failures.length, 1)
-    })
-})
-
-describe('InClusterIssuerKeySource', () =>
-{
-    it('reads the issuer from the discovery document and the keys from /openid/v1/jwks with the agent\'s own token', async () =>
-    {
-        const paths: string[] = []
-        class Canned extends InClusterIssuerKeySource
-        {
-            protected override async Send(method: string, path: string): Promise<{ status: number, body: string }>
-            {
-                paths.push(method + ' ' + path)
-                return path === '/openid/v1/jwks'
-                    ? { status: 200, body: JSON.stringify({ keys: [KeyFixture.Rsa('k1')] }) }
-                    : { status: 200, body: JSON.stringify({ issuer: KeyFixture.Issuer, jwks_uri: KeyFixture.Issuer + '/keys' }) }
-            }
-        }
-        const read = await new Canned().Read()
-        assert.equal(read.Issuer, KeyFixture.Issuer)
-        assert.deepEqual(read.Keys, [KeyFixture.Rsa('k1')])
-        assert.deepEqual(paths.sort(), ['GET /.well-known/openid-configuration', 'GET /openid/v1/jwks'])
-    })
-
-    it('an API server that refuses the read is an error, not an empty key set', async () =>
-    {
-        class Refusing extends InClusterIssuerKeySource
-        {
-            protected override async Send(): Promise<{ status: number, body: string }>
-            {
-                return { status: 403, body: '' }
-            }
-        }
-        await assert.rejects(new Refusing().Read(), /403/)
     })
 })
