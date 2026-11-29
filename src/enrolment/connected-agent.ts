@@ -15,6 +15,8 @@ import { AutoEnrolment, type IAutoEnrolmentLog } from './auto-enrolment.js'
 import { TimerTickDelay } from '../tick-loop.js'
 import { HiveSigning } from '../identity/hive-signing.js'
 import { HiveKeyRecovery } from '../identity/hive-key-recovery.js'
+import { InClusterIssuerKeySource } from '../identity/issuer-key-source.js'
+import { ServiceAccountKeysReporter } from '../identity/service-account-keys-reporter.js'
 import { IntentLoop } from '../intents/intent-loop.js'
 import type { IntentPuller } from '../intents/intent-puller.js'
 import type { IntentStore } from '../intents/intent-store.js'
@@ -179,6 +181,11 @@ export class ConnectedAgent
             log.Failed(error, 0)
         }
         void TickLoop.For(settings, reporter).Run()
+        if (hosted !== undefined)
+        {
+            // A Hosted hive's cluster issues its tokens under the platform's issuer (workload identity): the platform serves the keys this hive signed.
+            void TickLoop.For(settings, new ServiceAccountKeysReporter({ Signing: signing, Channel: channel, Source: new InClusterIssuerKeySource(), Clock: clock, Log: log })).Run()
+        }
         if (loop !== undefined && api !== undefined)
         {
             api.AttachIntents(loop.Puller)
