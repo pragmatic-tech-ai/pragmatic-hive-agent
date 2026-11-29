@@ -26,6 +26,12 @@ export interface IIntentStatusSource
     MarkReported(statuses: readonly IntentStatus[]): Promise<void>
 }
 
+/** A component the agent itself states in the report (the certificate keeper's, C5.2). */
+export interface IReportedComponent
+{
+    Report(): ComponentReport
+}
+
 /** What a failed report tick logs (its error's name only). */
 export interface IReportLog
 {
@@ -46,6 +52,8 @@ export interface HiveReporterOptions
     Log: IReportLog
     /** The kept intents' statuses; none before the intent loop runs (a Hosted engine has none). */
     Intents?: IIntentStatusSource
+    /** Components of the agent's own beside the workloads (C5.2: the hive's certificates). */
+    Own?: readonly IReportedComponent[]
 }
 
 /**
@@ -84,6 +92,7 @@ export class HiveReporter implements ITickTarget
             // The agent knows its own version (the release's); the others' it does not read, so it claims none.
             components.push(new ComponentReport(workload.Component, state, null))
         }
+        components.push(...(o.Own ?? []).map(own => own.Report()))
         const environments = await o.Environments.Environments()
         return HiveReport.Create({ EngineVersion: o.EngineVersion, Components: components, Environments: environments, Intents: o.Intents?.Statuses(HiveReport.MaxIntents) ?? [] })
     }

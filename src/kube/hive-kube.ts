@@ -104,6 +104,11 @@ export interface IHiveKube
     GetWorkload(namespace: string, kind: KubeWorkloadKind, name: string): Promise<KubeWorkload | undefined>
     /** A strategic-merge patch of the workload (an image, a restart annotation). */
     PatchWorkload(namespace: string, kind: KubeWorkloadKind, name: string, patch: object): Promise<void>
+    /**
+     * Writes a `kubernetes.io/tls` Secret without reading anything back (C5.2: the agent's Role may create Secrets and patch
+     * only the certificate Secrets by name, never get them): created, or, when it exists, its data patched.
+     */
+    PutTlsSecret(namespace: string, name: string, certificatePem: string, privateKeyPem: string, labels: Readonly<Record<string, string>>): Promise<void>
     /** Replaces the Secret's data (its own identity Secret only, by the agent's Role). */
     ReplaceSecret(namespace: string, name: string, data: Readonly<Record<string, string>>, labels: Readonly<Record<string, string>>): Promise<void>
 }
@@ -192,6 +197,10 @@ export class InClusterHiveKube extends InClusterK8sApi implements IHiveKube
     private static readonly SecretKind = 'Secret'
     private static readonly ConfigMapKind = 'ConfigMap'
     private static readonly OpaqueType = 'Opaque'
+    private static readonly TlsType = 'kubernetes.io/tls'
+    private static readonly TlsCertKey = 'tls.crt'
+    private static readonly TlsKeyKey = 'tls.key'
+    private static readonly MergePatch = 'application/merge-patch+json'
     private static readonly TokenReviewApi = 'authentication.k8s.io/v1'
     private static readonly TokenReviewKind = 'TokenReview'
     private static readonly StatusNotFound = 404
@@ -333,6 +342,23 @@ export class InClusterHiveKube extends InClusterK8sApi implements IHiveKube
         const K = InClusterHiveKube
         const response = await this.Send(K.Patch, K.WorkloadOf(namespace, kind, name), JSON.stringify(patch), K.StrategicMerge)
         K.RequireOk(response.status)
+    }
+
+    public async PutTlsSecret(namespace: string, name: string, certificatePem: string, privateKeyPem: string, labels: Readonly<Record<string, string>>): Promise<void>
+    {
+        const K = InClusterHiveKube
+        const data = {
+            [K.TlsCertKey]: Buffer.from(certificatePem, K.Utf8).toString(K.Base64),
+            [K.TlsKeyKey]: Buffer.from(privateKeyPem, K.Utf8).toString(K.Base64),
+        }
+        const created = await this.Send(K.Post, K.Collection(K.SecretPath, namespace), JSON.stringify({ apiVersion: K.V1, kind: K.SecretKind, type: K.TlsType, metadata: { name, namespace, labels }, data }), K.Json)
+        if (created.status !== K.Conflict)
+        {
+            K.RequireOk(created.status)
+            return
+        }
+        const patched = await this.Send(K.Patch, K.Named(K.SecretPath, namespace, name), JSON.stringify({ metadata: { labels }, data }), K.MergePatch)
+        K.RequireOk(patched.status)
     }
 
     public async ReplaceSecret(namespace: string, name: string, data: Readonly<Record<string, string>>, labels: Readonly<Record<string, string>>): Promise<void>

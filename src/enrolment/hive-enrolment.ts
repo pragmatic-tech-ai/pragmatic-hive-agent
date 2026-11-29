@@ -3,6 +3,7 @@ import {
     HiveEnrolmentRequest, HiveEnrolmentStatus, InMemoryNonceLedger, MessageKind, Participant, ParticipantRole, ProtocolVerificationError, SystemProtocolClock,
     type ConsoleAddress, type HiveLevel, type IAgentChannel, type IProtocolClock, type SignedEnvelope, type SigningKeyPair, type SigningPublicKey,
 } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
+import type { HiveNamesState } from '../acme/hive-names-state.js'
 import { EnrolmentRecord, type EnrolmentState } from './enrolment-state.js'
 
 /** Why the hive did not enrol: the code the console shows a fixed message for. */
@@ -35,6 +36,8 @@ export interface HiveEnrolmentOptions
     Tenant: string
     EngineVersion: string
     Clock?: IProtocolClock
+    /** Where the console address the hive enrols with is kept (C5.2): the hive names its certificates and tunnel are for. */
+    Names?: HiveNamesState
 }
 
 /**
@@ -96,6 +99,8 @@ export class HiveEnrolment
         try
         {
             const record = await this.Exchange(ask)
+            // The names first: an enrolment that is stored always has its names (a failed write is retried with the enrolment).
+            await this.options.Names?.Write(ask.ConsoleAddress)
             await this.options.State.Write(record)
             this.enrolled = record
             for (const resolve of this.waiting.splice(0))

@@ -66,6 +66,7 @@ export class FakeHiveKube implements IHiveKube
 
     public async GetSecretData(namespace: string, name: string): Promise<Readonly<Record<string, string>> | undefined>
     {
+        this.SecretReads += 1
         return this.Secrets.get(FakeHiveKube.Key(namespace, name))
     }
 
@@ -79,6 +80,23 @@ export class FakeHiveKube implements IHiveKube
         this.SecretCreates += 1
         this.Secrets.set(key, { ...data })
         return true
+    }
+
+    /** Every certificate Secret written, in order, as `<namespace>/<name>`; and what it holds. */
+    public readonly TlsWrites: string[] = []
+    public readonly TlsSecrets = new Map<string, { Certificate: string, PrivateKey: string }>()
+    /** Reads of any Secret by the keeper must never happen: this counts GetSecretData calls. */
+    public SecretReads = 0
+    public FailTlsWrite = false
+
+    public async PutTlsSecret(namespace: string, name: string, certificatePem: string, privateKeyPem: string): Promise<void>
+    {
+        if (this.FailTlsWrite)
+        {
+            throw new Error('kubernetes API request failed with status 500')
+        }
+        this.TlsWrites.push(FakeHiveKube.Key(namespace, name))
+        this.TlsSecrets.set(FakeHiveKube.Key(namespace, name), { Certificate: certificatePem, PrivateKey: privateKeyPem })
     }
 
     public async DeleteSecret(namespace: string, name: string): Promise<void>

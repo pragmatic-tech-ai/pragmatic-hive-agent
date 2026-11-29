@@ -6,7 +6,7 @@ labels to the target images, and reports a snapshot back. It listens on no port 
 
 Split out of pragmatic-server (seed commit `chore: seed from pragmatic-server@2a2e8138`); image name, environment
 variables and component descriptor are unchanged. It stays dependency-light: node built-ins, `pragmatic-kube`,
-`pragmatic-observability` and `pragmatic-component`; no TODL, Mural or todl-runtime (`tests/package-deps.test.ts`).
+`pragmatic-observability` and `pragmatic-component` (and `acme-client` and `ws` for its certificates and tunnel); no TODL, Mural or todl-runtime (`tests/package-deps.test.ts`).
 
 ## Configuration
 
@@ -18,6 +18,24 @@ At start the mounted `pragmatic-config-pragmatic-hive-agent` (the tenant admin c
 over these variables; one the agent cannot start with exits 78 with the reason. Only the poll timing is configurable
 there: the channel, the hive and the token are the platform's (`PRAGMATIC_AGENT_TOKEN_FILE` names the token's file when
 it is mounted rather than injected).
+
+## Hive subdomains (C5.2)
+
+A hive that enrolled on our domain (`hive-subdomain` or `relayed-hive-subdomain`) answers at `<label>.hives.pragmatic-tech.ai` and
+`<label>-idp.hives...`. The agent keeps the console address it enrolled with in the ConfigMap `pragmatic-hive-names` (and, for each
+name, when its certificate expires: a date, never a key) and then:
+
+- **Certificates** (`src/acme/`): `CertificateKeeper` orders a publicly trusted certificate for each name over ACME DNS-01
+  (`acme-client`; the platform publishes the TXT record: `DnsChallengeRequest`/`Ready`/`Clear`, only for this hive's own names), with
+  an ECDSA P-256 key generated in memory and written once into the Secret `<name>-tls` (created, or patched; never read back);
+  renews 30 days before expiry with a new key; a failing renewal keeps the certificate in place, is retried hourly and the component
+  `pragmatic-certificates` reports `degraded` from 14 days before expiry. `PRAGMATIC_AGENT_ACME_DIRECTORY` (default Let's Encrypt
+  production; the chart sets it, staging for a first run).
+- **Tunnel** (`src/tunnel/`): a relayed hive's cluster needs no public address. `HiveTunnelClient` opens
+  `wss://<channel>/agent/v2/tunnel`, sends a signed `TunnelHello` with the two names, and forwards each stream the edge opens to the
+  ingress controller (`PRAGMATIC_AGENT_TUNNEL_TARGET`, default `ingress-nginx-controller.ingress-nginx.svc:443`) with the client's TLS
+  untouched; back-off 1 s to 60 s with jitter; 64 streams at most. A Hosted hive's tunnel is its host agent's, and a hive on its own
+  domain or on a plain hive subdomain runs none.
 
 ## Development
 

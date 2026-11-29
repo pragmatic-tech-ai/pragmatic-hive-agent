@@ -43,6 +43,21 @@ describe('InClusterHiveKube', () =>
         assert.equal(created.data['hive-key.pem'], Buffer.from('PEM').toString('base64'))
     })
 
+    it('writes a certificate Secret by creating it, or patching its data when it exists, and never reads it', async () =>
+    {
+        const kube = new RecordingHiveKube([{ status: 201, body: {} }, { status: 409, body: {} }, { status: 200, body: {} }])
+        await kube.PutTlsSecret('pragmatic-system', 'acme.hives.pragmatic-tech.ai-tls', 'CERT', 'KEY', { a: 'b' })
+        await kube.PutTlsSecret('pragmatic-system', 'acme.hives.pragmatic-tech.ai-tls', 'CERT2', 'KEY2', { a: 'b' })
+        assert.deepEqual(kube.Requests.map(request => request.Method), ['POST', 'POST', 'PATCH'])
+        const created = JSON.parse(kube.Requests[0]?.Body ?? '{}') as { type: string, data: Record<string, string> }
+        assert.equal(created.type, 'kubernetes.io/tls')
+        assert.equal(Buffer.from(created.data['tls.crt'] as string, 'base64').toString(), 'CERT')
+        assert.equal(Buffer.from(created.data['tls.key'] as string, 'base64').toString(), 'KEY')
+        assert.equal(kube.Requests[2]?.Path, '/api/v1/namespaces/pragmatic-system/secrets/acme.hives.pragmatic-tech.ai-tls')
+        const patched = JSON.parse(kube.Requests[2]?.Body ?? '{}') as { data: Record<string, string> }
+        assert.equal(Buffer.from(patched.data['tls.key'] as string, 'base64').toString(), 'KEY2')
+    })
+
     it('deletes a Secret by name; a 404 is done, any other failure throws', async () =>
     {
         const kube = new RecordingHiveKube([{ status: 200, body: {} }, { status: 404, body: {} }, { status: 403, body: {} }])

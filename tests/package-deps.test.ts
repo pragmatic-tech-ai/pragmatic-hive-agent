@@ -4,7 +4,7 @@ import { describe, it } from 'node:test'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-/** The hive agent stays dependency-light: node built-ins and five shared packages (the hive protocol among them, itself dependency-free), no TODL, Mural or todl-runtime. */
+/** The hive agent stays dependency-light: node built-ins, five shared packages (the hive protocol among them, itself dependency-free) and, for its certificates and tunnel (C5.2), the ACME client and the WebSocket library; no TODL, Mural or todl-runtime. */
 class PackageDepsFixture
 {
     public static readonly Root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -15,6 +15,7 @@ class PackageDepsFixture
     public static readonly Forbidden: readonly string[] = ['@pragmatic-tech-ai/todl', '@pragmatic-tech-ai/todl-runtime', '@pragmatic-tech-ai/mural']
     public static readonly Dependencies: readonly string[] = [
         '@pragmatic-tech-ai/pragmatic-component', '@pragmatic-tech-ai/pragmatic-configuration-runtime', '@pragmatic-tech-ai/pragmatic-hive-protocol', '@pragmatic-tech-ai/pragmatic-kube', '@pragmatic-tech-ai/pragmatic-observability',
+        'acme-client', 'ws',
     ]
     public static readonly DependencyFields: readonly string[] = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
 
@@ -76,7 +77,7 @@ describe('package dependencies', () =>
         }
     })
 
-    it('the runtime dependencies are exactly pragmatic-component, pragmatic-configuration-runtime, pragmatic-hive-protocol, pragmatic-kube and pragmatic-observability', () =>
+    it('the runtime dependencies are exactly pragmatic-component, pragmatic-configuration-runtime, pragmatic-hive-protocol, pragmatic-kube, pragmatic-observability, acme-client and ws', () =>
     {
         assert.deepEqual(F.Declared(F.DependencyFields[0]).sort(), [...F.Dependencies].sort())
     })

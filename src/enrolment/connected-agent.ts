@@ -23,6 +23,14 @@ import type { IntentStore } from '../intents/intent-store.js'
 import { PlatformTrust } from './platform-trust.js'
 import { ConsoleEnvironmentSource, DeploymentEnvironmentSource } from './environment-sources.js'
 import { IntentLease } from '../intents/intent-lease.js'
+import { AcmeClientIssuer } from '../acme/acme-issuer.js'
+import { AcmeDirectory } from '../acme/acme-directory.js'
+import { CertificateKeeper, CertificateTarget, type ICertificateLog } from '../acme/certificate-keeper.js'
+import { HiveNamesState } from '../acme/hive-names-state.js'
+import { PlatformDnsAnswers } from '../acme/platform-dns-answers.js'
+import { HiveTunnelClient, type ITunnelLog } from '../tunnel/hive-tunnel-client.js'
+import { TunnelTarget } from '../tunnel/tunnel-target.js'
+import { TunnelUrl } from '../tunnel/tunnel-url.js'
 
 /** The connected agent's log lines: events and codes only. */
 class ConnectedLog implements IInternalApiLog, IReportLog, IServiceAccountKeysLog
@@ -90,6 +98,61 @@ class AutoEnrolmentLog implements IAutoEnrolmentLog
     }
 }
 
+/** The certificate keeper's log lines: the name and an event or an error name, never a certificate, key or DNS value. */
+class CertificateLog implements ICertificateLog
+{
+    private static readonly EventKey = 'event'
+    private static readonly NameKey = 'name'
+    private static readonly ErrorKey = 'error'
+    private static readonly CertificateLine = 'certificate: '
+    private static readonly FailedLine = 'certificate order failed'
+    private static readonly FailedEvent = 'certificate-failed'
+    private static readonly UnknownError = 'Error'
+
+    public constructor(private readonly logger: ILogger)
+    {
+    }
+
+    public Event(event: string, name: string): void
+    {
+        const C = CertificateLog
+        this.logger.Info(C.CertificateLine + event, { [C.EventKey]: event, [C.NameKey]: name })
+    }
+
+    public Failed(error: unknown, name: string): void
+    {
+        const C = CertificateLog
+        this.logger.Error(C.FailedLine, { [C.EventKey]: C.FailedEvent, [C.NameKey]: name, [C.ErrorKey]: error instanceof Error ? error.name : C.UnknownError })
+    }
+}
+
+/** The tunnel client's log lines: events and error names only. */
+class TunnelLog implements ITunnelLog
+{
+    private static readonly EventKey = 'event'
+    private static readonly ErrorKey = 'error'
+    private static readonly TunnelLine = 'tunnel: '
+    private static readonly FailedLine = 'tunnel failed'
+    private static readonly FailedEvent = 'tunnel-failed'
+    private static readonly UnknownError = 'Error'
+
+    public constructor(private readonly logger: ILogger)
+    {
+    }
+
+    public Event(event: string): void
+    {
+        const T = TunnelLog
+        this.logger.Info(T.TunnelLine + event, { [T.EventKey]: event })
+    }
+
+    public Failed(error: unknown): void
+    {
+        const T = TunnelLog
+        this.logger.Error(T.FailedLine, { [T.EventKey]: T.FailedEvent, [T.ErrorKey]: error instanceof Error ? error.name : T.UnknownError })
+    }
+}
+
 /**
  * The agent of a chart install (level connected, C3.3): its key loaded or created in the cluster, its enrolment read;
  * the internal API serves the console from the start (enrol while not enrolled, the status always); once enrolled it
@@ -126,9 +189,10 @@ export class ConnectedAgent
         const kube = new InClusterHiveKube()
         const key = await HiveIdentity.LoadOrCreate(kube, settings.Namespace)
         const state = new EnrolmentState(kube, settings.Namespace, settings.TrustRoot)
+        const names = new HiveNamesState(kube, settings.Namespace)
         const enrolment = new HiveEnrolment({
             Key: key, Channel: new HttpAgentChannel(settings.ChannelUrl), State: state, PinnedTrustRoot: settings.TrustRoot,
-            Tenant: settings.Tenant, EngineVersion: settings.EngineVersion,
+            Tenant: settings.Tenant, EngineVersion: settings.EngineVersion, Names: names,
         }, await state.Read())
         const log = new ConnectedLog(logger)
         const hosted = settings.HostedConsole
@@ -157,9 +221,10 @@ export class ConnectedAgent
         const channel = new HttpAgentChannel(record.ChannelUrl)
         const signing = new HiveSigning(key, record.HiveId, kube, settings.Namespace, clock)
         // Enrolled and Delegated hives are managed by pulled intents (C3.4); a Hosted one by push, so it runs no intent loop.
+        const trust = new PlatformTrust(record, state, clock)
         const lease = new IntentLease(kube, settings.Namespace, env[C.PodNameEnv]?.trim() || record.HiveId, clock)
         const loop: { Puller: IntentPuller, Store: IntentStore } | undefined = hosted === undefined
-            ? await IntentLoop.Compose({ Settings: settings, Kube: kube, Channel: channel, Signing: signing, Trust: new PlatformTrust(record, state, clock), Clock: clock, Logger: logger, ReportNow: (): Promise<void> => reporter.Tick(), Lease: lease })
+            ? await IntentLoop.Compose({ Settings: settings, Kube: kube, Channel: channel, Signing: signing, Trust: trust, Clock: clock, Logger: logger, ReportNow: (): Promise<void> => reporter.Tick(), Lease: lease })
             : undefined
         if (loop !== undefined)
         {
@@ -169,10 +234,23 @@ export class ConnectedAgent
                 void lease.Release().catch(() => undefined).finally(() => process.exit(0))
             })
         }
+        // The hive's names (C5.2): a hive on our subdomains gets publicly trusted certificates for them; a relayed one is reached
+        // through its own outbound tunnel (a Hosted hive's is its host agent's).
+        if (hosted !== undefined && await names.Read() === undefined)
+        {
+            await names.Write(hosted)
+        }
+        const hiveNames = await names.Read()
+        const keeper = hiveNames?.OnOurDomain === true
+            ? new CertificateKeeper({
+                Targets: [new CertificateTarget(hiveNames.ConsoleName, settings.Namespace), new CertificateTarget(hiveNames.IdpName, settings.IdpNamespace)],
+                Kube: kube, State: names, Issuer: new AcmeClientIssuer(AcmeDirectory.Of(env)), Answers: new PlatformDnsAnswers(signing, channel, () => trust.Verifier()), Log: new CertificateLog(logger),
+            })
+            : undefined
         const reporter: HiveReporter = new HiveReporter({
             Signing: signing, Intents: loop?.Store, Enrolment: record, Channel: channel, Kube: kube,
             Environments: hosted !== undefined ? new DeploymentEnvironmentSource(new InClusterK8sApi(), installHive) : new ConsoleEnvironmentSource(settings.ConsoleIntentUrl, settings.ConsoleTokenFile),
-            EngineVersion: settings.EngineVersion, Log: log,
+            EngineVersion: settings.EngineVersion, Log: log, Own: keeper === undefined ? [] : [{ Report: () => keeper.Report() }],
             Workloads: [
                 new ReportedWorkload(C.ConsoleComponent, settings.Namespace, KubeWorkloadKind.Deployment, settings.ConsoleDeployment),
                 new ReportedWorkload(C.IdpComponent, settings.IdpNamespace, KubeWorkloadKind.Deployment, settings.IdpDeployment),
@@ -193,6 +271,16 @@ export class ConnectedAgent
         {
             // A Hosted hive's cluster issues its tokens under the platform's issuer (workload identity): the platform serves the keys this hive signed.
             void TickLoop.For(settings, new ServiceAccountKeysReporter({ Signing: signing, Channel: channel, Source: new InClusterIssuerKeySource(), Clock: clock, Log: log })).Run()
+        }
+        if (keeper !== undefined)
+        {
+            void TickLoop.For({ PollMs: CertificateKeeper.TickMs, MaxBackoffMs: CertificateKeeper.TickMs }, keeper).Run()
+        }
+        if (hiveNames?.NeedsTunnel(hosted !== undefined) === true)
+        {
+            void new HiveTunnelClient({
+                Url: TunnelUrl.Of(record.ChannelUrl), Signing: signing, Names: hiveNames.Names, Target: TunnelTarget.Of(env), AgentVersion: settings.EngineVersion, Log: new TunnelLog(logger),
+            }).Run()
         }
         if (loop !== undefined && api !== undefined)
         {

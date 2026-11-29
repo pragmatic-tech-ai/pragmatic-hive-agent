@@ -10,8 +10,8 @@ class HiveAgentComponentFixture
 {
     public static readonly Here = dirname(fileURLToPath(import.meta.url))
     public static readonly Golden = join(HiveAgentComponentFixture.Here, 'fixtures', 'pragmatic-hive-agent.component.json')
-    public static readonly Digest = 'sha256:ebd15691f95c6c6176eb842687ce90fc236559ff7b2d84c3c02b7093b830cdf8'
-    public static readonly Readers = [['..', 'agent-main.ts'], ['..', 'agent-settings.ts'], ['..', 'enrolment', 'connected-settings.ts']].map(path => join(HiveAgentComponentFixture.Here, ...path))
+    public static readonly Digest = 'sha256:bfb4fd28705375c15bedb18f024588205008ff0033b16bb6b9c70e1c8b231d27'
+    public static readonly Readers = [['..', 'agent-main.ts'], ['..', 'agent-settings.ts'], ['..', 'enrolment', 'connected-settings.ts'], ['..', 'acme', 'acme-directory.ts'], ['..', 'tunnel', 'tunnel-target.ts']].map(path => join(HiveAgentComponentFixture.Here, ...path))
     /** Platform-owned: injected by the hive manifests, never tenant-configurable (the descriptor leaves them out). */
     public static readonly Undeclared: readonly string[] = [
         'PRAGMATIC_AGENT_REGISTRY_URL', 'PRAGMATIC_AGENT_HIVE_ID', 'PRAGMATIC_AGENT_TOKEN', 'PRAGMATIC_AGENT_TOKEN_FILE',
@@ -24,6 +24,8 @@ class HiveAgentComponentFixture
         'PRAGMATIC_AGENT_HOSTED', 'PRAGMATIC_AGENT_CONSOLE_HOST', 'PRAGMATIC_AGENT_CONSOLE_ADDRESS',
         // Pull-only management's (the chart sets them, C3.4): the console's intent endpoint, the agent's token for it, its
         // own Deployment and how long a roll may take.
+        // Hive subdomains' (the chart sets them, C5.2): the ACME directory certificates are ordered from and where a relayed hive's tunnel connects its streams.
+        'PRAGMATIC_AGENT_ACME_DIRECTORY', 'PRAGMATIC_AGENT_TUNNEL_TARGET',
         'PRAGMATIC_AGENT_CONSOLE_INTENT_URL', 'PRAGMATIC_AGENT_CONSOLE_TOKEN_FILE', 'PRAGMATIC_AGENT_DEPLOYMENT', 'PRAGMATIC_AGENT_ROLLOUT_TIMEOUT_MS',
     ]
 }
