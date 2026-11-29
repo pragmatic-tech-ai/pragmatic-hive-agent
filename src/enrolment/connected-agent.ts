@@ -16,7 +16,7 @@ import { TimerTickDelay } from '../tick-loop.js'
 import { HiveSigning } from '../identity/hive-signing.js'
 import { HiveKeyRecovery } from '../identity/hive-key-recovery.js'
 import { InClusterIssuerKeySource } from '../identity/issuer-key-source.js'
-import { ServiceAccountKeysReporter } from '../identity/service-account-keys-reporter.js'
+import { ServiceAccountKeysReporter, type IServiceAccountKeysLog } from '../identity/service-account-keys-reporter.js'
 import { IntentLoop } from '../intents/intent-loop.js'
 import type { IntentPuller } from '../intents/intent-puller.js'
 import type { IntentStore } from '../intents/intent-store.js'
@@ -25,7 +25,7 @@ import { ConsoleEnvironmentSource, DeploymentEnvironmentSource } from './environ
 import { IntentLease } from '../intents/intent-lease.js'
 
 /** The connected agent's log lines: events and codes only. */
-class ConnectedLog implements IInternalApiLog, IReportLog
+class ConnectedLog implements IInternalApiLog, IReportLog, IServiceAccountKeysLog
 {
     private static readonly EventKey = 'event'
     private static readonly CodeKey = 'code'
@@ -35,9 +35,17 @@ class ConnectedLog implements IInternalApiLog, IReportLog
     private static readonly ReportFailedLine = 'report failed'
     private static readonly ReportFailedEvent = 'report-failed'
     private static readonly UnknownError = 'Error'
+    private static readonly ForeignIssuerLine = 'the cluster issuer is not the platform\'s: service-account keys are not reported'
+    private static readonly ForeignIssuerEvent = 'issuer-not-platform'
 
     public constructor(private readonly logger: ILogger)
     {
+    }
+
+    public NotPlatformIssuer(): void
+    {
+        const C = ConnectedLog
+        this.logger.Warn(C.ForeignIssuerLine, { [C.EventKey]: C.ForeignIssuerEvent })
     }
 
     public Event(event: string, code?: string): void

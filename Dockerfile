@@ -62,6 +62,7 @@ RUN groupadd --system --gid 10001 pragmatic && useradd --system --create-home --
 WORKDIR /workspace/pragmatic-hive-agent
 
 FROM runtime AS pragmatic-hive-agent
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=build /workspace/pragmatic-hive-agent/package.json /workspace/pragmatic-hive-agent/package.json
 COPY --from=build /workspace/pragmatic-hive-agent/node_modules /workspace/pragmatic-hive-agent/node_modules
 COPY --from=build /workspace/pragmatic-hive-agent/dist /workspace/pragmatic-hive-agent/dist

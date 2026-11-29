@@ -27,6 +27,7 @@ class KeyFixture
 class ChangingSource implements IIssuerKeySource
 {
     public Poison: Record<string, string> | undefined
+    public Issuer = KeyFixture.Issuer
 
     public constructor(public Kids: string[])
     {
@@ -39,7 +40,7 @@ class ChangingSource implements IIssuerKeySource
         {
             keys.push(this.Poison)
         }
-        return new IssuerKeys(KeyFixture.Issuer, keys)
+        return new IssuerKeys(this.Issuer, keys)
     }
 }
 
@@ -66,6 +67,7 @@ class ReporterWorld
     public readonly Kube = new FakeHiveKube()
     public readonly Key = SigningKeyPair.Generate()
     public readonly Failures: unknown[] = []
+    public ForeignIssuerLogs = 0
     public Signing!: HiveSigning
 
     public static async Enrolled(): Promise<ReporterWorld>
@@ -80,7 +82,7 @@ class ReporterWorld
 
     public Reporter(source: IIssuerKeySource): ServiceAccountKeysReporter
     {
-        return new ServiceAccountKeysReporter({ Signing: this.Signing, Channel: this.Channel, Source: source, Clock: this.Clock, Log: { Failed: error => this.Failures.push(error) } })
+        return new ServiceAccountKeysReporter({ Signing: this.Signing, Channel: this.Channel, Source: source, Clock: this.Clock, Log: { Failed: error => this.Failures.push(error), NotPlatformIssuer: () => this.ForeignIssuerLogs++ } })
     }
 
     public Reported(): ServiceAccountKeys[]
@@ -161,6 +163,18 @@ describe('ServiceAccountKeysReporter', () =>
         source.Poison = { ...KeyFixture.Rsa('k2'), d: 'AQAB' }
         await assert.rejects(world.Reporter(source).Tick())
         assert.equal(world.Reported().length, 0)
+    })
+
+    it('a cluster whose issuer is not the platform\'s reports nothing and says so once', async () =>
+    {
+        const world = await ReporterWorld.Enrolled()
+        const source = new ChangingSource(['k1'])
+        source.Issuer = 'https://kubernetes.default.svc.cluster.local'
+        const reporter = world.Reporter(source)
+        await reporter.Tick()
+        await reporter.Tick()
+        assert.equal(world.Reported().length, 0)
+        assert.equal(world.ForeignIssuerLogs, 1)
     })
 
     it('a failed tick is logged', async () =>
