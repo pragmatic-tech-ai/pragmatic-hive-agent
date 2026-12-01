@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import {
-    AgentInternalLink, ConsoleAdvert, ConsoleAdvertAccepted, ConsoleDomainVerified, ConsoleDomainVerify, MessageKind, ProtocolDecodeError,
+    AgentChannelUnavailableError, AgentInternalLink, ConsoleAdvert, ConsoleAdvertAccepted, ConsoleDomainVerified, ConsoleDomainVerify, MessageKind, ProtocolDecodeError,
     type DomainVerificationAnswerJson, type EnvelopeVerifier, type IAgentChannel,
 } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
 import type { HiveSigning } from '../identity/hive-signing.js'
@@ -44,6 +44,7 @@ export class ConsoleAdvertRelay
     private static readonly CallerRefusedEvent = 'console-advert-caller-refused'
     private static readonly FailedEvent = 'console-advert-relay-failed'
     private static readonly NoAnswerEvent = 'console-advert-no-answer'
+    private static readonly RefusedEvent = 'console-advert-relay-refused'
 
     /** The console's request keys. */
     private static readonly ConsoleUrlKey = 'consoleUrl'
@@ -167,6 +168,14 @@ export class ConsoleAdvertRelay
             if (error instanceof ProtocolDecodeError && !res.headersSent)
             {
                 R.Write(res, R.StatusBadRequest, R.MalformedBody)
+                return
+            }
+            // A platform refusal carries the status it answered: surfaced to the console verbatim (401/409 count as
+            // refused there, so a deregistered token or a disabled console is no longer mistaken for a transient 502).
+            if (error instanceof AgentChannelUnavailableError && error.Status !== null && !res.headersSent)
+            {
+                this.log.Event(R.RefusedEvent, error.Code ?? undefined)
+                R.Write(res, error.Status, R.UnavailableBody)
                 return
             }
             this.log.Event(R.FailedEvent, error instanceof Error ? error.name : undefined)

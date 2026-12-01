@@ -2,8 +2,8 @@ import { afterEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
 import {
-    AgentInternalLink, ConsoleAdvertAccepted, ConsoleDomainVerified, DomainVerificationState, EnvelopeSigner, EnvelopeVerifier, InMemoryNonceLedger, KeyDirectory,
-    MessageKind, Participant, SigningKeyPair, type IAgentChannel, type IMessageBody, type SignedEnvelope,
+    AgentChannelFailure, AgentChannelUnavailableError, AgentExchangeRefusal, AgentInternalLink, ConsoleAdvertAccepted, ConsoleDomainVerified, DomainVerificationState, EnvelopeSigner,
+    EnvelopeVerifier, InMemoryNonceLedger, KeyDirectory, MessageKind, Participant, SigningKeyPair, type IAgentChannel, type IMessageBody, type SignedEnvelope,
 } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
 import { FakeClock } from '@pragmatic-tech-ai/pragmatic-hive-protocol/testing'
 import { HiveSigning } from '../../identity/hive-signing.js'
@@ -162,5 +162,29 @@ describe('ConsoleAdvertRelay', () =>
         const w = await Start()
         const res = await w.Post('/agent/hives/ignored/console/verify-domain', RelayWorld.ConsoleToken, { domain: 'acme.example' })
         assert.equal(res.Status, 502)
+    })
+
+    it('surfaces the platform refusal status to an advert (a deregistered hive token is 401, not 502)', async () =>
+    {
+        const w = await Start()
+        w.Channel.Reply = () => { throw new AgentChannelUnavailableError(AgentChannelFailure.Refused, 401, AgentExchangeRefusal.NotVerified) }
+        const res = await w.Post('/agent/hives/ignored/console', RelayWorld.ConsoleToken, { consoleUrl: 'https://console.acme.example', fingerprints: [], emailDomains: [] })
+        assert.equal(res.Status, 401, res.Text)
+    })
+
+    it('surfaces the platform refusal status to a verify-domain', async () =>
+    {
+        const w = await Start()
+        w.Channel.Reply = () => { throw new AgentChannelUnavailableError(AgentChannelFailure.Refused, 409, AgentExchangeRefusal.Replayed) }
+        const res = await w.Post('/agent/hives/ignored/console/verify-domain', RelayWorld.ConsoleToken, { domain: 'acme.example' })
+        assert.equal(res.Status, 409, res.Text)
+    })
+
+    it('answers 502 when the platform is unreachable (the refusal carries no status)', async () =>
+    {
+        const w = await Start()
+        w.Channel.Reply = () => { throw new AgentChannelUnavailableError(AgentChannelFailure.Unreachable) }
+        const res = await w.Post('/agent/hives/ignored/console', RelayWorld.ConsoleToken, { consoleUrl: 'https://console.acme.example', fingerprints: [], emailDomains: [] })
+        assert.equal(res.Status, 502, res.Text)
     })
 })
