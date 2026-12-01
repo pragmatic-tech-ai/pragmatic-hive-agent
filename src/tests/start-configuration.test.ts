@@ -18,7 +18,6 @@ class AgentStart
             PRAGMATIC_CONFIGURATION_FILE: path,
             PRAGMATIC_AGENT_REGISTRY_URL: 'https://channel.example/',
             PRAGMATIC_AGENT_HIVE_ID: 'h1',
-            PRAGMATIC_AGENT_TOKEN: 'injected-token',
             PRAGMATIC_AGENT_POLL_INTERVAL_MS: '30000',
         }
     }
@@ -69,7 +68,7 @@ describe('the agent reads its configuration at start', () =>
             await ComponentStartConfiguration.Apply({ Declaration: HiveAgentComponent.Declaration, Env: env, Stores: ComponentStartConfiguration.Stores('', folder), SecretsDir: join(folder, 'run') })
             const settings = AgentSettings.From(env)
             assert.deepEqual([settings.PollMs, settings.MaxBackoffMs], [15000, 60000])
-            assert.deepEqual([settings.RegistryUrl, settings.Token], ['https://channel.example', 'injected-token'], 'the channel and the token stay the platform\'s')
+            assert.deepEqual([settings.RegistryUrl, settings.HiveId], ['https://channel.example', 'h1'], 'the channel and the hive stay platform-owned')
         })
     })
 
@@ -78,10 +77,10 @@ describe('the agent reads its configuration at start', () =>
         const env = AgentStart.Env('/no/such/configuration.json')
         assert.equal((await ComponentStartConfiguration.ApplyOrExit({ Declaration: HiveAgentComponent.Declaration, Env: env })).Applied, false)
         const settings = AgentSettings.From(env)
-        assert.deepEqual([settings.Token, settings.PollMs, settings.MaxBackoffMs], ['injected-token', 30000, 300000])
+        assert.deepEqual([settings.PollMs, settings.MaxBackoffMs], [30000, 300000])
     })
 
-    it('a configuration naming the channel, the hive or the token is refused: they are not the tenant\'s to set', async () =>
+    it('a configuration naming the channel or the hive is refused: they are not the tenant\'s to set', async () =>
     {
         await AgentStart.InFolder(async folder =>
         {

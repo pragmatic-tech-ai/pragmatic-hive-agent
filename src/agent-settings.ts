@@ -1,19 +1,20 @@
-import { ComponentReadyFile, SecretVariable } from '@pragmatic-tech-ai/pragmatic-configuration-runtime'
+import { ComponentReadyFile } from '@pragmatic-tech-ai/pragmatic-configuration-runtime'
 
 /**
  * What the agent runs on, read from its environment after the start step laid its applied configuration over it
- * (`ComponentStartConfiguration`): the channel, the hive, the bearer token (from `PRAGMATIC_AGENT_TOKEN_FILE`, where a
- * configured secret is written, else the injected variable) and the poll timing.
+ * (`ComponentStartConfiguration`): the channel, the hive and the poll timing. The legacy bearer agent channel is retired
+ * (C5.3): a set `PRAGMATIC_AGENT_TOKEN` or `PRAGMATIC_AGENT_TOKEN_FILE` refuses the start (`RefuseLegacyToken`).
  */
 export class AgentSettings
 {
     public static readonly RegistryUrlEnv = 'PRAGMATIC_AGENT_REGISTRY_URL'
     public static readonly HiveIdEnv = 'PRAGMATIC_AGENT_HIVE_ID'
-    public static readonly TokenEnv = 'PRAGMATIC_AGENT_TOKEN'
     public static readonly PollIntervalEnv = 'PRAGMATIC_AGENT_POLL_INTERVAL_MS'
     public static readonly MaxBackoffEnv = 'PRAGMATIC_AGENT_MAX_BACKOFF_MS'
     public static readonly DefaultPollIntervalMs = 30000
     public static readonly DefaultMaxBackoffMs = 300000
+    private static readonly RetiredTokenEnvs: readonly string[] = ['PRAGMATIC_AGENT_TOKEN', 'PRAGMATIC_AGENT_TOKEN_FILE']
+    private static readonly RetiredSuffix = ' is set, but the legacy bearer agent channel is retired: the hive reports over the signed agent channel (enrolment); remove the variable'
     private static readonly MissingEnvPrefix = 'missing required environment variable '
     private static readonly TrailingSlash = /\/+$/
     private static readonly Empty = ''
@@ -21,7 +22,6 @@ export class AgentSettings
     private constructor(
         public readonly RegistryUrl: string,
         public readonly HiveId: string,
-        public readonly Token: string,
         public readonly PollMs: number,
         public readonly MaxBackoffMs: number,
     )
@@ -43,16 +43,30 @@ export class AgentSettings
     public static From(env: NodeJS.ProcessEnv): AgentSettings
     {
         const S = AgentSettings
+        S.RefuseLegacyToken(env)
         return new AgentSettings(
             S.Required(env, S.RegistryUrlEnv).replace(S.TrailingSlash, S.Empty),
             S.Required(env, S.HiveIdEnv),
-            S.Present(SecretVariable.Read(env, S.TokenEnv), S.TokenEnv),
             S.PositiveInt(env, S.PollIntervalEnv, S.DefaultPollIntervalMs),
             S.PositiveInt(env, S.MaxBackoffEnv, S.DefaultMaxBackoffMs),
         )
     }
 
-    /** The poll interval the environment sets (or the default): also how often an unenrolled agent re-reads its token. */
+    /** Refuses the start naming the retired bearer variable the environment still sets (never its value). */
+    public static RefuseLegacyToken(env: NodeJS.ProcessEnv): void
+    {
+        const S = AgentSettings
+        for (const key of S.RetiredTokenEnvs)
+        {
+            const value = env[key]
+            if (value !== undefined && value !== S.Empty)
+            {
+                throw new Error(key + S.RetiredSuffix)
+            }
+        }
+    }
+
+    /** The poll interval the environment sets (or the default). */
     public static PollMsOf(env: NodeJS.ProcessEnv): number
     {
         return AgentSettings.PositiveInt(env, AgentSettings.PollIntervalEnv, AgentSettings.DefaultPollIntervalMs)

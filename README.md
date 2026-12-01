@@ -1,8 +1,8 @@
 # pragmatic-hive-agent
 
 The hive agent (`pragmatic-agentd`, image `ghcr.io/pragmatic-tech-ai/pragmatic-hive-agent`). It runs inside a hive's
-cluster, polls the platform agent channel for the hive's rollout target, patches the environment server deployments it
-labels to the target images, and reports a snapshot back. It listens on no port and stores nothing.
+cluster, enrols by its own key and reports over the signed agent channel. The legacy bearer-token rollout channel
+(target/snapshot polling) is retired (C5.3): a set `PRAGMATIC_AGENT_TOKEN` or `PRAGMATIC_AGENT_TOKEN_FILE` refuses the start.
 
 Split out of pragmatic-server (seed commit `chore: seed from pragmatic-server@2a2e8138`); image name, environment
 variables and component descriptor are unchanged. It stays dependency-light: node built-ins, `pragmatic-kube`,
@@ -10,14 +10,13 @@ variables and component descriptor are unchanged. It stays dependency-light: nod
 
 ## Configuration
 
-`PRAGMATIC_AGENT_REGISTRY_URL`, `PRAGMATIC_AGENT_HIVE_ID`, `PRAGMATIC_AGENT_TOKEN` (required);
+`PRAGMATIC_AGENT_REGISTRY_URL`, `PRAGMATIC_AGENT_HIVE_ID` (required);
 `PRAGMATIC_AGENT_POLL_INTERVAL_MS` (default 30000), `PRAGMATIC_AGENT_MAX_BACKOFF_MS` (default 300000). The Kubernetes
 API is reached through the pod's service account.
 
 At start the mounted `pragmatic-config-pragmatic-hive-agent` (the tenant admin console's applied configuration) is laid
 over these variables; one the agent cannot start with exits 78 with the reason. Only the poll timing is configurable
-there: the channel, the hive and the token are the platform's (`PRAGMATIC_AGENT_TOKEN_FILE` names the token's file when
-it is mounted rather than injected).
+there: the channel and the hive are the platform's.
 
 ## Hive subdomains (C5.2)
 
