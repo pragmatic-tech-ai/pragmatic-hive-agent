@@ -4,6 +4,7 @@ import type { ILogger } from '@pragmatic-tech-ai/pragmatic-observability'
 import { InClusterK8sApi } from '../k8s-api.js'
 import { HiveIdentity } from '../identity/hive-identity.js'
 import { AgentInternalApi, type IInternalApiLog } from '../internal-api/agent-internal-api.js'
+import { ConsoleAdvertRelay } from '../internal-api/console-advert-relay.js'
 import { ConsoleCallerCheck } from '../internal-api/console-caller-check.js'
 import { InClusterHiveKube, KubeWorkloadKind } from '../kube/hive-kube.js'
 import { TickLoop } from '../tick-loop.js'
@@ -246,6 +247,11 @@ export class ConnectedAgent
         const signing = new HiveSigning(key, record.HiveId, kube, settings.Namespace, clock)
         // Enrolled and Delegated hives are managed by pulled intents (C3.4); a Hosted one by push, so it runs no intent loop.
         const trust = new PlatformTrust(record, state, clock)
+        if (hosted !== undefined)
+        {
+            // A Hosted hive's console advertises through the agent, which signs for it (the internal port, console-only).
+            await new ConsoleAdvertRelay(signing, channel, () => trust.Verifier(), new ConsoleCallerCheck(kube, settings.ConsoleUsername), log).Listen(settings.InternalPort)
+        }
         const lease = new IntentLease(kube, settings.Namespace, env[C.PodNameEnv]?.trim() || record.HiveId, clock)
         const loop: { Puller: IntentPuller, Store: IntentStore } | undefined = hosted === undefined
             ? await IntentLoop.Compose({ Settings: settings, Kube: kube, Channel: channel, Signing: signing, Trust: trust, Clock: clock, Logger: logger, ReportNow: (): Promise<void> => reporter.Tick(), Lease: lease })
