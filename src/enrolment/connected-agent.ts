@@ -24,7 +24,7 @@ import type { IntentStore } from '../intents/intent-store.js'
 import { PlatformTrust } from './platform-trust.js'
 import { ConsoleEnvironmentSource, DeploymentEnvironmentSource } from './environment-sources.js'
 import { IntentLease } from '../intents/intent-lease.js'
-import { AcmeClientIssuer, SelfSignedIssuer } from '../acme/acme-issuer.js'
+import { AcmeClientIssuer, DevCaIssuer } from '../acme/acme-issuer.js'
 import { AcmeDirectory } from '../acme/acme-directory.js'
 import { CertificateKeeper, CertificateTarget, type ICertificateLog } from '../acme/certificate-keeper.js'
 import { HiveNamesState } from '../acme/hive-names-state.js'
@@ -202,8 +202,8 @@ export class ConnectedAgent
     /** The pod's name (Kubernetes sets the hostname to it): the intent lease's holder. */
     private static readonly PodNameEnv = 'HOSTNAME'
     private static readonly Sigterm = 'SIGTERM'
-    /** The hermetic dev stack's DNS-free certificate path (C5.3): the keeper self-signs instead of ordering from a CA. Set only for a dev channel; empty in production. */
-    private static readonly DevSelfSignedCertsEnv = 'PRAGMATIC_AGENT_DEV_SELF_SIGNED_CERTS'
+    /** The hermetic dev stack's DNS-free certificate path (C5.3): the keeper mints its certificates under the in-cluster dev CA instead of ordering from ACME. Set only for a dev channel; empty in production. */
+    private static readonly DevCaCertsEnv = 'PRAGMATIC_AGENT_DEV_CA_CERTS'
     private static readonly Enabled = '1'
 
     private constructor()
@@ -274,11 +274,11 @@ export class ConnectedAgent
             await names.Write(hosted)
         }
         const hiveNames = await names.Read()
-        const selfSigned = env[C.DevSelfSignedCertsEnv]?.trim() === C.Enabled
+        const devCaCerts = env[C.DevCaCertsEnv]?.trim() === C.Enabled
         const keeper = hiveNames?.OnOurDomain === true
             ? new CertificateKeeper({
                 Targets: [new CertificateTarget(hiveNames.ConsoleName, settings.Namespace), new CertificateTarget(hiveNames.IdpName, settings.IdpNamespace)],
-                Kube: kube, State: names, Issuer: selfSigned ? new SelfSignedIssuer() : new AcmeClientIssuer(AcmeDirectory.Of(env)), Answers: new PlatformDnsAnswers(signing, channel, () => trust.Verifier()), Log: new CertificateLog(logger),
+                Kube: kube, State: names, Issuer: devCaCerts ? new DevCaIssuer(kube, settings.Namespace) : new AcmeClientIssuer(AcmeDirectory.Of(env)), Answers: new PlatformDnsAnswers(signing, channel, () => trust.Verifier()), Log: new CertificateLog(logger),
             })
             : undefined
         const environments = hosted !== undefined ? new DeploymentEnvironmentSource(new InClusterK8sApi(), installHive) : new ConsoleEnvironmentSource(settings.ConsoleIntentUrl, settings.ConsoleTokenFile)
