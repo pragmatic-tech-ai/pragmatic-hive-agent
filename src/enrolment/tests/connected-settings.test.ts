@@ -55,4 +55,17 @@ describe('ConnectedSettings', () =>
         refuses({ PRAGMATIC_AGENT_HOSTED: 'true', PRAGMATIC_AGENT_CONSOLE_HOST: 'console.acme.example', PRAGMATIC_AGENT_CONSOLE_ADDRESS: 'own-domain' }, 'PRAGMATIC_AGENT_CONSOLE_ADDRESS')
         refuses({ PRAGMATIC_AGENT_HOSTED: 'true', PRAGMATIC_AGENT_CONSOLE_HOST: 'console.acme.example', PRAGMATIC_AGENT_CONSOLE_ADDRESS: 'relayed-hive-subdomain' }, 'PRAGMATIC_AGENT_CONSOLE_HOST')
     })
+
+    it('reads a valid ingress-address override', () =>
+    {
+        assert.equal(ConnectedSettings.From(SettingsWorld.Env({ PRAGMATIC_AGENT_INGRESS_ADDRESS: '203.0.113.7' })).IngressAddress, '203.0.113.7')
+        assert.equal(ConnectedSettings.From(SettingsWorld.Env({ PRAGMATIC_AGENT_INGRESS_ADDRESS: 'lb.example.com' })).IngressAddress, 'lb.example.com')
+        assert.equal(ConnectedSettings.From(SettingsWorld.Env()).IngressAddress, undefined)
+        assert.equal(ConnectedSettings.From(SettingsWorld.Env({ PRAGMATIC_AGENT_INGRESS_ADDRESS: '  ' })).IngressAddress, undefined)
+    })
+
+    it('refuses the start naming PRAGMATIC_AGENT_INGRESS_ADDRESS when it is not an address', () =>
+    {
+        assert.throws(() => ConnectedSettings.From(SettingsWorld.Env({ PRAGMATIC_AGENT_INGRESS_ADDRESS: 'not an address' })), (error: unknown) => error instanceof ConnectedSettingError && error.message.startsWith('PRAGMATIC_AGENT_INGRESS_ADDRESS'))
+    })
 })

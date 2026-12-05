@@ -45,6 +45,8 @@ export class ConnectedSettings
     public static readonly ConsoleTokenFileEnv = 'PRAGMATIC_AGENT_CONSOLE_TOKEN_FILE'
     public static readonly AgentDeploymentEnv = 'PRAGMATIC_AGENT_DEPLOYMENT'
     public static readonly RolloutTimeoutEnv = 'PRAGMATIC_AGENT_ROLLOUT_TIMEOUT_MS'
+    /** Optional: the address the hive's ingress is reached at, when the cluster cannot see it (NAT, an external load balancer). */
+    public static readonly IngressAddressEnv = 'PRAGMATIC_AGENT_INGRESS_ADDRESS'
     public static readonly DefaultConsoleTokenFile = EnvironmentIntentForwarder.DefaultTokenFile
     public static readonly DefaultRolloutTimeoutMs = 600_000
     private static readonly ConsoleUrl = /^http:\/\/[a-z0-9.-]{1,253}:[0-9]{1,5}$/
@@ -81,7 +83,9 @@ export class ConnectedSettings
         public readonly ConsoleTokenFile: string,
         /** The agent's own Deployment (its own upgrade); absent on a chart before C3.4. */
         public readonly AgentDeployment: string | undefined,
-        public readonly RolloutTimeoutMs: number)
+        public readonly RolloutTimeoutMs: number,
+        /** An explicit ingress address to report instead of the cluster's own; absent when the cluster's is to be observed. */
+        public readonly IngressAddress: string | undefined)
     {
         Object.freeze(this)
     }
@@ -120,7 +124,24 @@ export class ConnectedSettings
             C.Optional(env, C.ConsoleIntentUrlEnv, C.ConsoleUrl),
             env[C.ConsoleTokenFileEnv]?.trim() || C.DefaultConsoleTokenFile,
             C.Optional(env, C.AgentDeploymentEnv, C.Name),
-            C.TimeoutOf(env))
+            C.TimeoutOf(env),
+            C.IngressAddressOf(env))
+    }
+
+    /** The optional ingress-address override: an IP address or host name, or refused naming the setting. */
+    private static IngressAddressOf(env: NodeJS.ProcessEnv): string | undefined
+    {
+        const C = ConnectedSettings
+        const value = env[C.IngressAddressEnv]?.trim() ?? ''
+        if (value === '')
+        {
+            return undefined
+        }
+        if (!ProtocolNames.IsAddress(value))
+        {
+            throw new ConnectedSettingError(C.IngressAddressEnv, C.BadValue)
+        }
+        return value
     }
 
     private static Optional(env: NodeJS.ProcessEnv, key: string, pattern: RegExp): string | undefined

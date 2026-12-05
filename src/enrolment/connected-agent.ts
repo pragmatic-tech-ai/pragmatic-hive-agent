@@ -1,4 +1,4 @@
-import { HttpAgentChannel, SystemProtocolClock } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
+import { ConsoleAddressOption, HttpAgentChannel, SystemProtocolClock } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
 import { ComponentReadyFile } from '@pragmatic-tech-ai/pragmatic-configuration-runtime'
 import type { ILogger } from '@pragmatic-tech-ai/pragmatic-observability'
 import { InClusterK8sApi } from '../k8s-api.js'
@@ -18,6 +18,8 @@ import { HiveSigning } from '../identity/hive-signing.js'
 import { HiveKeyRecovery } from '../identity/hive-key-recovery.js'
 import { InClusterIssuerKeySource } from '../identity/issuer-key-source.js'
 import { ServiceAccountKeysReporter, type IServiceAccountKeysLog } from '../identity/service-account-keys-reporter.js'
+import { IngressAddressReporter, type IIngressAddressLog } from '../ingress/ingress-address-reporter.js'
+import { InClusterIngressAddressSource } from '../ingress/ingress-address-source.js'
 import { IntentLoop } from '../intents/intent-loop.js'
 import type { IntentPuller } from '../intents/intent-puller.js'
 import type { IntentStore } from '../intents/intent-store.js'
@@ -40,7 +42,7 @@ import { ProxyRegistryProbe } from '../registry/registry-probe.js'
 import { RegistryGrantKeeper, type IRegistryLog } from '../registry/registry-grant-keeper.js'
 
 /** The connected agent's log lines: events and codes only. */
-class ConnectedLog implements IInternalApiLog, IReportLog, IServiceAccountKeysLog
+class ConnectedLog implements IInternalApiLog, IReportLog, IServiceAccountKeysLog, IIngressAddressLog
 {
     private static readonly EventKey = 'event'
     private static readonly CodeKey = 'code'
@@ -52,6 +54,8 @@ class ConnectedLog implements IInternalApiLog, IReportLog, IServiceAccountKeysLo
     private static readonly UnknownError = 'Error'
     private static readonly ForeignIssuerLine = 'the cluster issuer is not the platform\'s: service-account keys are not reported'
     private static readonly ForeignIssuerEvent = 'issuer-not-platform'
+    private static readonly NoIngressAddressLine = 'the cluster has no ingress address yet: it is not reported'
+    private static readonly NoIngressAddressEvent = 'ingress-address-unknown'
 
     public constructor(private readonly logger: ILogger)
     {
@@ -61,6 +65,12 @@ class ConnectedLog implements IInternalApiLog, IReportLog, IServiceAccountKeysLo
     {
         const C = ConnectedLog
         this.logger.Warn(C.ForeignIssuerLine, { [C.EventKey]: C.ForeignIssuerEvent })
+    }
+
+    public NoAddress(): void
+    {
+        const C = ConnectedLog
+        this.logger.Warn(C.NoIngressAddressLine, { [C.EventKey]: C.NoIngressAddressEvent })
     }
 
     public Event(event: string, code?: string): void
@@ -306,6 +316,11 @@ export class ConnectedAgent
         {
             // A Hosted hive's cluster issues its tokens under the platform's issuer (workload identity): the platform serves the keys this hive signed.
             void TickLoop.For(settings, new ServiceAccountKeysReporter({ Signing: signing, Channel: channel, Source: new InClusterIssuerKeySource(), Clock: clock, Log: log })).Run()
+        }
+        if (hiveNames?.Option === ConsoleAddressOption.HiveSubdomain)
+        {
+            // A direct hive-subdomain hive's DNS record points at its own ingress: it tells the platform where that is now.
+            void TickLoop.For(settings, new IngressAddressReporter({ Signing: signing, Channel: channel, Source: new InClusterIngressAddressSource(kube, settings.IngressAddress), Clock: clock, Log: log })).Run()
         }
         if (keeper !== undefined)
         {

@@ -24,8 +24,8 @@ class HiveAgentComponentFixture
         'PRAGMATIC_AGENT_HOSTED', 'PRAGMATIC_AGENT_CONSOLE_HOST', 'PRAGMATIC_AGENT_CONSOLE_ADDRESS',
         // Pull-only management's (the chart sets them, C3.4): the console's intent endpoint, the agent's token for it, its
         // own Deployment and how long a roll may take.
-        // Hive subdomains' (the chart sets them, C5.2): the ACME directory certificates are ordered from and where a relayed hive's tunnel connects its streams.
-        'PRAGMATIC_AGENT_ACME_DIRECTORY', 'PRAGMATIC_AGENT_TUNNEL_TARGET',
+        // Hive subdomains' (the chart sets them, C5.2): the ACME directory certificates are ordered from and where a relayed hive's tunnel connects its streams; a direct hive's optional override of the ingress address it reports (C5.2 follow-up A).
+        'PRAGMATIC_AGENT_ACME_DIRECTORY', 'PRAGMATIC_AGENT_TUNNEL_TARGET', 'PRAGMATIC_AGENT_INGRESS_ADDRESS',
         'PRAGMATIC_AGENT_CONSOLE_INTENT_URL', 'PRAGMATIC_AGENT_CONSOLE_TOKEN_FILE', 'PRAGMATIC_AGENT_DEPLOYMENT', 'PRAGMATIC_AGENT_ROLLOUT_TIMEOUT_MS',
     ]
 }
