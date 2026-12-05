@@ -161,6 +161,12 @@ interface IContainerBody
     image?: string
 }
 
+/** A Service as far as the agent reads it: the load-balancer addresses the cluster has given it. */
+export interface KubeService
+{
+    status?: { loadBalancer?: { ingress?: { ip?: string; hostname?: string }[] } }
+}
+
 interface IObjectBody
 {
     metadata?: { resourceVersion?: string; generation?: number }
@@ -169,7 +175,7 @@ interface IObjectBody
         replicas?: number; template?: { spec?: { containers?: IContainerBody[]; initContainers?: IContainerBody[] } }
         holderIdentity?: string; renewTime?: string; leaseDurationSeconds?: number
     }
-    status?: { replicas?: number; readyReplicas?: number; updatedReplicas?: number; availableReplicas?: number; observedGeneration?: number; authenticated?: boolean; audiences?: string[]; user?: { username?: string } }
+    status?: { loadBalancer?: { ingress?: { ip?: string; hostname?: string }[] }; replicas?: number; readyReplicas?: number; updatedReplicas?: number; availableReplicas?: number; observedGeneration?: number; authenticated?: boolean; audiences?: string[]; user?: { username?: string } }
 }
 
 /** IHiveKube over the in-cluster API (the agent's service account). */
@@ -177,6 +183,7 @@ export class InClusterHiveKube extends InClusterK8sApi implements IHiveKube
 {
     private static readonly SecretPath = '/api/v1/namespaces/{ns}/secrets'
     private static readonly ConfigMapPath = '/api/v1/namespaces/{ns}/configmaps'
+    private static readonly ServicePath = '/api/v1/namespaces/{ns}/services'
     private static readonly WorkloadPath = '/apis/apps/v1/namespaces/{ns}/{kind}/{name}'
     private static readonly TokenReviewPath = '/apis/authentication.k8s.io/v1/tokenreviews'
     private static readonly NsToken = '{ns}'
@@ -317,6 +324,13 @@ export class InClusterHiveKube extends InClusterK8sApi implements IHiveKube
             return TokenReviewResult.Refused
         }
         return new TokenReviewResult(true, status.user?.username ?? null, status.audiences ?? [])
+    }
+
+    /** A Service's status, or undefined when there is none. */
+    public async GetService(namespace: string, name: string): Promise<KubeService | undefined>
+    {
+        const body = await this.GetObject(InClusterHiveKube.Named(InClusterHiveKube.ServicePath, namespace, name))
+        return body === undefined ? undefined : { status: body.status?.loadBalancer === undefined ? {} : { loadBalancer: body.status.loadBalancer } }
     }
 
     public async WorkloadReady(namespace: string, kind: KubeWorkloadKind, name: string): Promise<boolean | undefined>
