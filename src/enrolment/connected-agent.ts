@@ -40,6 +40,8 @@ import { EngineRepointer, type IRepointLog } from '../registry/engine-repointer.
 import { PlatformRegistryGrants } from '../registry/platform-registry-grants.js'
 import { ProxyRegistryProbe } from '../registry/registry-probe.js'
 import { RegistryGrantKeeper, type IRegistryLog } from '../registry/registry-grant-keeper.js'
+import { ParentLinkGrantKeeper, type IParentLinkLog } from '../parent-link/parent-link-keeper.js'
+import { PlatformParentLinkGrants } from '../parent-link/platform-parent-link-grants.js'
 
 /** The connected agent's log lines: events and codes only. */
 class ConnectedLog implements IInternalApiLog, IReportLog, IServiceAccountKeysLog, IIngressAddressLog
@@ -158,6 +160,22 @@ class RegistryLog implements IRegistryLog, IRepointLog
     {
         const R = RegistryLog
         this.logger.Info(R.RegistryLine + event, workload === undefined ? { [R.EventKey]: event } : { [R.EventKey]: event, [R.WorkloadKey]: workload })
+    }
+}
+
+/** The parent-link keeper's log lines: events only, never the link's secret (T-B5). */
+class ParentLinkLog implements IParentLinkLog
+{
+    private static readonly EventKey = 'event'
+    private static readonly ParentLinkLine = 'parent-link: '
+
+    public constructor(private readonly logger: ILogger)
+    {
+    }
+
+    public Event(event: string): void
+    {
+        this.logger.Info(ParentLinkLog.ParentLinkLine + event, { [ParentLinkLog.EventKey]: event })
     }
 }
 
@@ -334,6 +352,12 @@ export class ConnectedAgent
             ...(hosted !== undefined ? {} : { Repointer: new EngineRepointer(kube, EngineWorkloads.From(settings), new ProxyRegistryProbe(), new RolloutWatch({ TimeoutMs: settings.RolloutTimeoutMs, PollMs: RolloutWatch.DefaultPollMs }), registryLog) }),
         })
         void TickLoop.For({ PollMs: RegistryGrantKeeper.TickMs, MaxBackoffMs: RegistryGrantKeeper.TickMs }, registry).Run()
+        // The federated-parent link (T-B5): the pragmatic-parent-link Secret in the engine namespace, kept current, so the
+        // enrolment seeder wires the tenant realm to its org parent. A local-only tenant gets no link and nothing is written.
+        const parentLink = new ParentLinkGrantKeeper({
+            Grants: new PlatformParentLinkGrants(signing, channel, () => trust.Verifier()), Kube: kube, Namespaces: [settings.Namespace], Clock: clock, Log: new ParentLinkLog(logger),
+        })
+        void TickLoop.For({ PollMs: ParentLinkGrantKeeper.TickMs, MaxBackoffMs: ParentLinkGrantKeeper.TickMs }, parentLink).Run()
         if (hiveNames?.NeedsTunnel(hosted !== undefined) === true)
         {
             void new HiveTunnelClient({

@@ -1,0 +1,36 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { ParentLinkGrant, type ParentLinkMaterial } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
+import { ParentLinkAccess } from '../parent-link-access.js'
+
+const Material: ParentLinkMaterial = {
+    Issuer: 'https://parent.test/realms/org-acme',
+    ClientId: 'broker-acme',
+    ClientSecret: 'VGhpcy1pcy1hLXRlc3Qtc2VjcmV0LTMyLWJ5dGVz',
+    Group: '/operators',
+    GroupsClaim: undefined
+}
+
+describe('ParentLinkAccess', () =>
+{
+    it('maps a grant to the secret file keys the enrolment seeder reads', () =>
+    {
+        const grant = ParentLinkGrant.Issue('acme-hive', { ...Material, GroupsClaim: 'groups' }, new Date('2026-12-18T00:00:00.000Z'))
+        const data = ParentLinkAccess.Of(grant).SecretData()
+        assert.deepEqual(data, {
+            issuer: Material.Issuer,
+            client_id: Material.ClientId,
+            client_secret: Material.ClientSecret,
+            group: Material.Group,
+            groups_claim: 'groups'
+        })
+    })
+
+    it('always includes every key, with an empty groups_claim when the parent uses the default', () =>
+    {
+        const grant = ParentLinkGrant.Issue('acme-hive', Material, new Date('2026-12-18T00:00:00.000Z'))
+        const data = ParentLinkAccess.Of(grant).SecretData()
+        assert.deepEqual(Object.keys(data).sort(), ['client_id', 'client_secret', 'group', 'groups_claim', 'issuer'])
+        assert.equal(data.groups_claim, '')
+    })
+})
