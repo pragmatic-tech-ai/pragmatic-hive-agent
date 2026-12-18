@@ -114,6 +114,20 @@ export class FakeHiveKube implements IHiveKube
         this.PullSecrets.set(FakeHiveKube.Key(namespace, name), dockerConfigJson)
     }
 
+    /** Every opaque Secret written, in order, as `<namespace>/<name>`; the data is kept in `Secrets` (decoded). */
+    public readonly OpaqueSecretWrites: string[] = []
+    public FailOpaqueWriteIn: string | undefined
+
+    public async PutOpaqueSecret(namespace: string, name: string, data: Readonly<Record<string, string>>): Promise<void>
+    {
+        if (this.FailOpaqueWriteIn === namespace)
+        {
+            throw new Error('kubernetes API request failed with status 403')
+        }
+        this.OpaqueSecretWrites.push(FakeHiveKube.Key(namespace, name))
+        this.Secrets.set(FakeHiveKube.Key(namespace, name), { ...data })
+    }
+
     public async DeleteSecret(namespace: string, name: string): Promise<void>
     {
         this.Secrets.delete(FakeHiveKube.Key(namespace, name))

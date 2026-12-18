@@ -115,6 +115,12 @@ export interface IHiveKube
      * create Secrets and patch this one by name, never get it.
      */
     PutDockerConfigSecret(namespace: string, name: string, dockerConfigJson: string, labels: Readonly<Record<string, string>>): Promise<void>
+    /**
+     * Writes an `Opaque` Secret without reading anything back (T-B5: the engine's `pragmatic-parent-link` Secret): created,
+     * or, when it exists, its data and labels merge-patched. The caller sends the whole key set each time, so no stale key is
+     * left behind. The agent's Role may create Secrets and patch this one by name, never get it.
+     */
+    PutOpaqueSecret(namespace: string, name: string, data: Readonly<Record<string, string>>, labels: Readonly<Record<string, string>>): Promise<void>
     /** Replaces the Secret's data (its own identity Secret only, by the agent's Role). */
     ReplaceSecret(namespace: string, name: string, data: Readonly<Record<string, string>>, labels: Readonly<Record<string, string>>): Promise<void>
 }
@@ -394,6 +400,25 @@ export class InClusterHiveKube extends InClusterK8sApi implements IHiveKube
             return
         }
         const patched = await this.Send(K.Patch, K.Named(K.SecretPath, namespace, name), JSON.stringify({ metadata: { labels }, data }), K.MergePatch)
+        K.RequireOk(patched.status)
+    }
+
+    public async PutOpaqueSecret(namespace: string, name: string, data: Readonly<Record<string, string>>, labels: Readonly<Record<string, string>>): Promise<void>
+    {
+        const K = InClusterHiveKube
+        const encoded: Record<string, string> = {}
+        for (const [key, value] of Object.entries(data))
+        {
+            encoded[key] = Buffer.from(value, K.Utf8).toString(K.Base64)
+        }
+        const created = await this.Send(K.Post, K.Collection(K.SecretPath, namespace), JSON.stringify({ apiVersion: K.V1, kind: K.SecretKind, type: K.OpaqueType, metadata: { name, namespace, labels }, data: encoded }), K.Json)
+        if (created.status !== K.Conflict)
+        {
+            K.RequireOk(created.status)
+            return
+        }
+        // Merge-patch the data and labels; the caller always sends the whole key set, so no stale key is left behind.
+        const patched = await this.Send(K.Patch, K.Named(K.SecretPath, namespace, name), JSON.stringify({ metadata: { labels }, data: encoded }), K.MergePatch)
         K.RequireOk(patched.status)
     }
 
