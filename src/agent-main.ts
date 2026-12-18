@@ -13,7 +13,9 @@ export class AgentMain
     private static readonly UnknownError = 'unknown error'
     private static readonly EventKey = 'event'
     private static readonly StartFailedEvent = 'start-failed'
-    private static readonly NotSignedChannelMessage = 'pragmatic-agentd has no signed agent channel configured (the pinned trust root file is unset): the legacy bearer agent channel is retired'
+    // Phrased as a configuration refusal ("is required") so container-ci's start smoke recognises a no-configuration
+    // start as a refusal (the default refusal pattern is /is required|required environment|must be set/), not a crash.
+    private static readonly NotSignedChannelMessage = 'pragmatic-agentd has no signed agent channel: the pinned trust root file (' + ConnectedSettings.TrustRootFileEnv + ') is required — the legacy bearer agent channel is retired'
 
     private constructor()
     {
@@ -25,13 +27,19 @@ export class AgentMain
         await ComponentStartConfiguration.ApplyOrExit({ Declaration: HiveAgentComponent.Declaration, Env: process.env })
         // The legacy bearer token channel (C5.3) is retired: a still-set token refuses the start, naming it.
         AgentSettings.RefuseLegacyToken(process.env)
-        if (!ConnectedSettings.IsConnected(process.env))
-        {
-            throw new Error(AgentMain.NotSignedChannelMessage)
-        }
+        AgentMain.RequireSignedChannel(process.env)
         // An engine installed by the chart (levels connected and Hosted) enrols itself by its own key and reports over the
         // signed agent channel.
         await ConnectedAgent.Run(process.env, StructuredLogger.ToStdout(), AgentWiring.Required(AgentSettings.HiveIdEnv))
+    }
+
+    /** The signed agent channel is mandatory (C5.3): without the pinned trust root the start is refused. */
+    public static RequireSignedChannel(env: NodeJS.ProcessEnv): void
+    {
+        if (!ConnectedSettings.IsConnected(env))
+        {
+            throw new Error(AgentMain.NotSignedChannelMessage)
+        }
     }
 
     public static Fail(error: unknown): void
