@@ -21,7 +21,7 @@
     "@peculiar/x509": "^1.14.3",
     "@pragmatic-tech-ai/pragmatic-component": "^0.37.0",
     "@pragmatic-tech-ai/pragmatic-configuration-runtime": "^0.37.0",
-    "@pragmatic-tech-ai/pragmatic-hive-protocol": "^0.52.0",
+    "@pragmatic-tech-ai/pragmatic-hive-protocol": "^0.53.0",
     "@pragmatic-tech-ai/pragmatic-kube": "^0.37.0",
     "@pragmatic-tech-ai/pragmatic-observability": "^0.37.0",
     "acme-client": "^5.4.0",
