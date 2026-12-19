@@ -7,13 +7,13 @@ const Material: ParentLinkMaterial = {
     Issuer: 'https://parent.test/realms/org-acme',
     ClientId: 'broker-acme',
     ClientSecret: 'VGhpcy1pcy1hLXRlc3Qtc2VjcmV0LTMyLWJ5dGVz',
-    Group: '/operators',
+    Groups: ['/operators', '/tenant-admins/acme'],
     GroupsClaim: undefined
 }
 
 describe('ParentLinkAccess', () =>
 {
-    it('maps a grant to the secret file keys the enrolment seeder reads', () =>
+    it('maps a grant to the secret file keys the enrolment seeder reads, joining the two-tier groups one per line', () =>
     {
         const grant = ParentLinkGrant.Issue('acme-hive', { ...Material, GroupsClaim: 'groups' }, new Date('2026-12-18T00:00:00.000Z'))
         const data = ParentLinkAccess.Of(grant).SecretData()
@@ -21,7 +21,7 @@ describe('ParentLinkAccess', () =>
             issuer: Material.Issuer,
             client_id: Material.ClientId,
             client_secret: Material.ClientSecret,
-            group: Material.Group,
+            groups: '/operators\n/tenant-admins/acme',
             groups_claim: 'groups'
         })
     })
@@ -30,7 +30,7 @@ describe('ParentLinkAccess', () =>
     {
         const grant = ParentLinkGrant.Issue('acme-hive', Material, new Date('2026-12-18T00:00:00.000Z'))
         const data = ParentLinkAccess.Of(grant).SecretData()
-        assert.deepEqual(Object.keys(data).sort(), ['client_id', 'client_secret', 'group', 'groups_claim', 'issuer'])
+        assert.deepEqual(Object.keys(data).sort(), ['client_id', 'client_secret', 'groups', 'groups_claim', 'issuer'])
         assert.equal(data.groups_claim, '')
     })
 })

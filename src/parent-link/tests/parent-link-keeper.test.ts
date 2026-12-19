@@ -43,7 +43,7 @@ class KeeperWorld
     public Link(secret: string, groupsClaim: string | null = null): ParentLinkAccess
     {
         const issuedAt = this.Clock.Now()
-        return new ParentLinkAccess(HiveId, 'https://parent.test/realms/org-acme', 'broker-acme', secret, '/operators', groupsClaim, issuedAt, new Date(issuedAt.getTime() + ParentLinkGrant_Lifetime))
+        return new ParentLinkAccess(HiveId, 'https://parent.test/realms/org-acme', 'broker-acme', secret, ['/operators'], groupsClaim, issuedAt, new Date(issuedAt.getTime() + ParentLinkGrant_Lifetime))
     }
 }
 
@@ -58,7 +58,7 @@ describe('ParentLinkGrantKeeper', () =>
         await world.Keeper().Tick()
         assert.deepEqual(world.Kube.OpaqueSecretWrites, [SecretKey])
         assert.deepEqual(world.Kube.Secrets.get(SecretKey), {
-            issuer: 'https://parent.test/realms/org-acme', client_id: 'broker-acme', client_secret: 'secret-1', group: '/operators', groups_claim: 'groups'
+            issuer: 'https://parent.test/realms/org-acme', client_id: 'broker-acme', client_secret: 'secret-1', groups: '/operators', groups_claim: 'groups'
         })
         assert.ok(world.Events.Events.includes('parent-link-granted'))
         assert.equal(world.Kube.SecretReads, 0)
