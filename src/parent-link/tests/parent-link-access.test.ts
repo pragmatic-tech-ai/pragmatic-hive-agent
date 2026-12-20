@@ -22,15 +22,23 @@ describe('ParentLinkAccess', () =>
             client_id: Material.ClientId,
             client_secret: Material.ClientSecret,
             groups: '/operators\n/tenant-admins/acme',
-            groups_claim: 'groups'
+            groups_claim: 'groups',
+            'ca.crt': ''
         })
+    })
+
+    it('carries a throwaway parent\'s private CA into the ca.crt key', () =>
+    {
+        const ca = '-----BEGIN CERTIFICATE-----\nMIIBTESTONLY\n-----END CERTIFICATE-----\n'
+        const grant = ParentLinkGrant.Issue('acme-hive', { ...Material, Ca: ca }, new Date('2026-12-18T00:00:00.000Z'))
+        assert.equal(ParentLinkAccess.Of(grant).SecretData()[ParentLinkAccess.CaKey], ca)
     })
 
     it('always includes every key, with an empty groups_claim when the parent uses the default', () =>
     {
         const grant = ParentLinkGrant.Issue('acme-hive', Material, new Date('2026-12-18T00:00:00.000Z'))
         const data = ParentLinkAccess.Of(grant).SecretData()
-        assert.deepEqual(Object.keys(data).sort(), ['client_id', 'client_secret', 'groups', 'groups_claim', 'issuer'])
+        assert.deepEqual(Object.keys(data).sort(), ['ca.crt', 'client_id', 'client_secret', 'groups', 'groups_claim', 'issuer'])
         assert.equal(data.groups_claim, '')
     })
 })
