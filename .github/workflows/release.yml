@@ -21,7 +21,7 @@ permissions:
   packages: write
 jobs:
   release:
-    uses: pragmatic-tech-ai/pragmatic-shared/.github/workflows/container-release.yml@v0.56.0
+    uses: pragmatic-tech-ai/pragmatic-shared/.github/workflows/container-release.yml@v0.57.0
     with:
       app: pragmatic-hive-agent
       arm64: false

@@ -13,7 +13,7 @@ permissions:
   contents: read
 jobs:
   ci:
-    uses: pragmatic-tech-ai/pragmatic-shared/.github/workflows/container-ci.yml@v0.56.0
+    uses: pragmatic-tech-ai/pragmatic-shared/.github/workflows/container-ci.yml@v0.57.0
     with:
       app: pragmatic-hive-agent
       ui-dirs: ''
