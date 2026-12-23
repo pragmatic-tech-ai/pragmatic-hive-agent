@@ -3,10 +3,10 @@ import type { EnvironmentIntentForwarder } from './handlers/environment-intent-f
 import type { IApplyContext, IIntentExecutor } from './intent-executor-contract.js'
 
 /**
- * A Hosted hive's intent executor (C3.4). A Hosted hive is managed by push, so the only intents the platform ever
- * publishes it are the environment intents its own in-cluster console owns (create/update/delete-environment, and the
- * environment repair and ingress certificate the same console applies): it forwards those to the console and applies
- * nothing itself (its components, trust-root and hive-key rotations reach it by push, HiveReach). Any other kind
+ * A Hosted hive's intent executor (C3.4). A Hosted hive takes only the environment intents its own in-cluster console
+ * owns (create/update/delete-environment, and the environment repair and ingress certificate the same console applies):
+ * it forwards those to the console, which the control plane's auto-apply decision runs with no admin in the loop, and
+ * applies nothing itself (its components, trust-root and hive-key rotations reach it by push, HiveReach). Any other kind
  * cannot be published to a Hosted hive (the platform's IntentPublisher.AcceptsAction gate) and, were one ever to
  * arrive, is failed rather than applied here.
  */

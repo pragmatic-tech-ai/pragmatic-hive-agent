@@ -6,7 +6,7 @@ import { IntentWorld } from './intent-world.js'
 
 describe('IntentAdmissionDecider', () =>
 {
-    it('the stricter level wins: only Delegated hive and Delegated intent apply directly; Standalone and Hosted take none', () =>
+    it('the stricter level wins: Enrolled on either side awaits approval; Delegated and Hosted apply directly; only Standalone takes none', () =>
     {
         const intent = (level: HiveLevel): Intent => Intent.Create('in1', level, IntentWorld.CreateEnvironment())
         const table: Array<[HiveLevel, HiveLevel, IntentApplyMode]> = [
@@ -14,14 +14,12 @@ describe('IntentAdmissionDecider', () =>
             [HiveLevel.Delegated, HiveLevel.Enrolled, IntentApplyMode.AwaitApproval],
             [HiveLevel.Enrolled, HiveLevel.Delegated, IntentApplyMode.AwaitApproval],
             [HiveLevel.Enrolled, HiveLevel.Enrolled, IntentApplyMode.AwaitApproval],
+            [HiveLevel.Hosted, HiveLevel.Hosted, IntentApplyMode.ApplyDirectly],
         ]
         for (const [hive, issued, mode] of table)
         {
             assert.equal(new IntentAdmissionDecider({ Level: hive }).ModeFor(intent(issued)), mode, hive + '/' + issued)
         }
-        for (const hive of [HiveLevel.Standalone, HiveLevel.Hosted])
-        {
-            assert.throws(() => new IntentAdmissionDecider({ Level: hive }).ModeFor(intent(HiveLevel.Delegated)), IntentNotAcceptedError)
-        }
+        assert.throws(() => new IntentAdmissionDecider({ Level: HiveLevel.Standalone }).ModeFor(intent(HiveLevel.Delegated)), IntentNotAcceptedError)
     })
 })
