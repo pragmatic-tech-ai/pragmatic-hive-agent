@@ -9,6 +9,7 @@ import { ComponentAtVersionHandler } from './handlers/component-at-version-handl
 import { EnvironmentIntentForwarder } from './handlers/environment-intent-forwarder.js'
 import { RepairHandler } from './handlers/repair-handler.js'
 import { RotateHandler } from './handlers/rotate-handler.js'
+import { EnvironmentIntentExecutor } from './environment-intent-executor.js'
 import { IntentAdmissionDecider } from './intent-admission-decider.js'
 import { IntentExecutor } from './intent-executor.js'
 import { IntentPuller, type IIntentLog } from './intent-puller.js'
@@ -82,6 +83,27 @@ export class IntentLoop
             new RotateHandler(parts.Trust, parts.Signing, parts.Channel, forwarder, store),
             new RepairHandler(parts.Kube, workloads, watch, forwarder, parts.Clock),
             forwarder)
+        const puller = new IntentPuller({
+            Channel: parts.Channel, Store: store, Decider: new IntentAdmissionDecider(parts.Trust), Executor: executor,
+            Signing: parts.Signing, Trust: parts.Trust, Log: new IntentLog(parts.Logger), ReportNow: parts.ReportNow, Lease: parts.Lease,
+        })
+        return { Puller: puller, Store: store }
+    }
+
+    /**
+     * Composes a Hosted hive's environment-only intent loop (C3.4). A Hosted hive is managed by push, but its own
+     * in-cluster console still owns its environments and has no other way to be told to create one, so the platform
+     * publishes it create/update/delete-environment intents and it pulls them: an EnvironmentIntentExecutor forwards
+     * each to the console and applies nothing itself. The component, rotate and repair handlers an enrolled hive needs
+     * are not wired here — those never reach a Hosted hive (the platform's IntentPublisher.AcceptsAction gate).
+     */
+    public static async ComposeEnvironmentOnly(parts: IntentLoopParts): Promise<{ Puller: IntentPuller, Store: IntentStore }>
+    {
+        const s = parts.Settings
+        const store = new IntentStore(parts.Kube, s.Namespace)
+        await store.Load()
+        const forwarder = new EnvironmentIntentForwarder(s.ConsoleIntentUrl, s.ConsoleTokenFile)
+        const executor = new EnvironmentIntentExecutor(forwarder)
         const puller = new IntentPuller({
             Channel: parts.Channel, Store: store, Decider: new IntentAdmissionDecider(parts.Trust), Executor: executor,
             Signing: parts.Signing, Trust: parts.Trust, Log: new IntentLog(parts.Logger), ReportNow: parts.ReportNow, Lease: parts.Lease,

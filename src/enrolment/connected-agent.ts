@@ -276,7 +276,9 @@ export class ConnectedAgent
         const clock = new SystemProtocolClock()
         const channel = new HttpAgentChannel(record.ChannelUrl)
         const signing = new HiveSigning(key, record.HiveId, kube, settings.Namespace, clock)
-        // Enrolled and Delegated hives are managed by pulled intents (C3.4); a Hosted one by push, so it runs no intent loop.
+        // Enrolled and Delegated hives are managed by pulled intents (C3.4); a Hosted one by push, so it runs only an
+        // environment-only intent loop: its console still owns its environments and is told to create them by the
+        // create/update/delete-environment intents the platform publishes it and it pulls (its components come by push).
         const trust = new PlatformTrust(record, state, clock)
         if (hosted !== undefined)
         {
@@ -286,7 +288,7 @@ export class ConnectedAgent
         const lease = new IntentLease(kube, settings.Namespace, env[C.PodNameEnv]?.trim() || record.HiveId, clock)
         const loop: { Puller: IntentPuller, Store: IntentStore } | undefined = hosted === undefined
             ? await IntentLoop.Compose({ Settings: settings, Kube: kube, Channel: channel, Signing: signing, Trust: trust, Clock: clock, Logger: logger, ReportNow: (): Promise<void> => reporter.Tick(), Lease: lease })
-            : undefined
+            : await IntentLoop.ComposeEnvironmentOnly({ Settings: settings, Kube: kube, Channel: channel, Signing: signing, Trust: trust, Clock: clock, Logger: logger, ReportNow: (): Promise<void> => reporter.Tick(), Lease: lease })
         if (loop !== undefined)
         {
             // A stopping pod (the end of its own upgrade's overlap) lets the next one apply at once.
@@ -364,9 +366,13 @@ export class ConnectedAgent
                 Url: TunnelUrl.Of(record.ChannelUrl), Signing: signing, Names: hiveNames.Names, Target: TunnelTarget.Of(env), AgentVersion: settings.EngineVersion, Log: new TunnelLog(logger),
             }).Run()
         }
-        if (loop !== undefined && api !== undefined)
+        if (loop !== undefined)
         {
-            api.AttachIntents(loop.Puller)
+            // The internal API (an Enrolled or Delegated hive only) lets the console poke the puller; a Hosted hive has none.
+            if (api !== undefined)
+            {
+                api.AttachIntents(loop.Puller)
+            }
             void TickLoop.For(settings, loop.Puller).Run()
         }
     }
