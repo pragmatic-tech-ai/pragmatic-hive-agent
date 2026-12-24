@@ -38,8 +38,8 @@ class ReporterWorld
     public Seed(adminToken: string, ca: string): void
     {
         const I = ReporterWorld.IdpNamespace
-        this.Kube.Secrets.set(FakeHiveKube.Key(I, I + InClusterIdpTargetSource.AdminSecretSuffix), { [InClusterIdpTargetSource.AdminTokenKey]: adminToken })
-        this.Kube.Secrets.set(FakeHiveKube.Key(I, I + InClusterIdpTargetSource.TlsSecretSuffix), { [InClusterIdpTargetSource.CaKey]: ca })
+        this.Kube.Secrets.set(FakeHiveKube.Key(I, InClusterIdpTargetSource.AdminSecretName), { [InClusterIdpTargetSource.AdminTokenKey]: adminToken })
+        this.Kube.Secrets.set(FakeHiveKube.Key(I, InClusterIdpTargetSource.TlsSecretName), { [InClusterIdpTargetSource.CaKey]: ca })
     }
 
     public Reporter(): IdpTargetReporter
@@ -91,7 +91,7 @@ describe('IdpTargetReporter', () =>
         assert.deepEqual(world.Opened(sent[0]!), { AdminToken: 'admin-token-1', Ca: 'ca-pem-1' })
     })
 
-    it('the target not seeded yet sends nothing and says so once', async () =>
+    it('the target not seeded yet sends nothing and says so on the first miss', async () =>
     {
         const world = await ReporterWorld.Enrolled()
         const reporter = world.Reporter()
@@ -99,6 +99,19 @@ describe('IdpTargetReporter', () =>
         await reporter.Tick()
         assert.equal(world.Reported().length, 0)
         assert.equal(world.NoTargetLogs, 1)
+    })
+
+    it('keeps surfacing a stuck handover on a backoff, not just once', async () =>
+    {
+        const world = await ReporterWorld.Enrolled()
+        const reporter = world.Reporter()
+        for (let i = 0; i < IdpTargetReporter.NoTargetReLogEvery; i++)
+        {
+            await reporter.Tick()
+        }
+        assert.equal(world.Reported().length, 0)
+        // Logged on the first miss and again at NoTargetReLogEvery consecutive misses.
+        assert.equal(world.NoTargetLogs, 2)
     })
 
     it('an unchanged target is not re-sent before a day has passed, and is re-sent daily', async () =>
