@@ -8,8 +8,12 @@ import type { IIdpTargetSource } from './idp-target-source.js'
 /** What the reporter logs besides a failed tick. */
 export interface IIdpTargetLog extends IReportLog
 {
-    /** The tenant's IdP admin token or CA is not seeded yet: nothing is sent (logged once, not at every tick). */
-    NoTarget(): void
+    /**
+     * The tenant's IdP admin token or CA is not seeded yet: nothing is sent. `attempts` is the count of consecutive
+     * misses — logged on a backoff (the first miss, then every so often) so a stuck handover stays visible instead of
+     * going silent after one line.
+     */
+    NoTarget(attempts: number): void
 }
 
 export interface IdpTargetReporterOptions
@@ -35,7 +39,8 @@ export interface IdpTargetReporterOptions
  * and once a day otherwise — so a governed action reads the target back from the platform's sealed store without the
  * frontdoor holding cluster-admin over the hive mesh. The rotation number is the send's epoch seconds (monotonic
  * across sends and restarts, no persisted counter; the platform keeps the newest). A target not seeded yet sends
- * nothing (logged once) and is tried again at the next tick. A report is counted sent only once the platform took it,
+ * nothing (logged on the first miss and then periodically, so a stuck handover stays visible) and is tried again at
+ * the next tick. A report is counted sent only once the platform took it,
  * so a failed one is retried at the next tick. Only wired for a Hosted hive whose enrolment carried the platform
  * sealing key.
  */
@@ -48,10 +53,12 @@ export class IdpTargetReporter implements ITickTarget
     private static readonly Hex = 'hex'
     private static readonly Separator = '\0'
     private static readonly MsPerSecond = 1000
+    /** Re-log a still-unseeded target every this-many consecutive misses, so a stuck handover stays visible without a line every tick. */
+    public static readonly NoTargetReLogEvery = 12
 
     private lastSentAt: number | undefined
     private lastSentFingerprint: string | undefined
-    private noTargetLogged = false
+    private noTargetAttempts = 0
 
     public constructor(private readonly options: IdpTargetReporterOptions)
     {
@@ -63,13 +70,14 @@ export class IdpTargetReporter implements ITickTarget
         const read = await o.Source.Read()
         if (read === undefined)
         {
-            if (!this.noTargetLogged)
+            this.noTargetAttempts += 1
+            if (this.noTargetAttempts === 1 || this.noTargetAttempts % IdpTargetReporter.NoTargetReLogEvery === 0)
             {
-                this.noTargetLogged = true
-                o.Log.NoTarget()
+                o.Log.NoTarget(this.noTargetAttempts)
             }
             return
         }
+        this.noTargetAttempts = 0
         const fingerprint = IdpTargetReporter.Fingerprint(read.AdminToken, read.Ca)
         const now = o.Clock.Now().getTime()
         const unchanged = fingerprint === this.lastSentFingerprint

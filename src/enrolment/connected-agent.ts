@@ -62,6 +62,7 @@ class ConnectedLog implements IInternalApiLog, IReportLog, IServiceAccountKeysLo
     private static readonly NoIngressAddressEvent = 'ingress-address-unknown'
     private static readonly NoIdpTargetLine = 'the tenant IdP admin target is not seeded yet: it is not reported'
     private static readonly NoIdpTargetEvent = 'idp-target-unknown'
+    private static readonly AttemptsKey = 'attempts'
 
     public constructor(private readonly logger: ILogger)
     {
@@ -79,10 +80,10 @@ class ConnectedLog implements IInternalApiLog, IReportLog, IServiceAccountKeysLo
         this.logger.Warn(C.NoIngressAddressLine, { [C.EventKey]: C.NoIngressAddressEvent })
     }
 
-    public NoTarget(): void
+    public NoTarget(attempts: number): void
     {
         const C = ConnectedLog
-        this.logger.Warn(C.NoIdpTargetLine, { [C.EventKey]: C.NoIdpTargetEvent })
+        this.logger.Warn(C.NoIdpTargetLine, { [C.EventKey]: C.NoIdpTargetEvent, [C.AttemptsKey]: attempts })
     }
 
     public Event(event: string, code?: string): void
