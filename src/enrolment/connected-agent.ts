@@ -1,4 +1,4 @@
-import { ConsoleAddressOption, HttpAgentChannel, SystemProtocolClock } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
+import { ConsoleAddressOption, HttpAgentChannel, Participant, SystemProtocolClock } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
 import { ComponentReadyFile } from '@pragmatic-tech-ai/pragmatic-configuration-runtime'
 import type { ILogger } from '@pragmatic-tech-ai/pragmatic-observability'
 import { InClusterK8sApi } from '../k8s-api.js'
@@ -18,6 +18,8 @@ import { HiveSigning } from '../identity/hive-signing.js'
 import { HiveKeyRecovery } from '../identity/hive-key-recovery.js'
 import { InClusterIssuerKeySource } from '../identity/issuer-key-source.js'
 import { ServiceAccountKeysReporter, type IServiceAccountKeysLog } from '../identity/service-account-keys-reporter.js'
+import { IdpTargetReporter, type IIdpTargetLog } from '../identity/idp-target-reporter.js'
+import { InClusterIdpTargetSource } from '../identity/idp-target-source.js'
 import { IngressAddressReporter, type IIngressAddressLog } from '../ingress/ingress-address-reporter.js'
 import { InClusterIngressAddressSource } from '../ingress/ingress-address-source.js'
 import { IntentLoop } from '../intents/intent-loop.js'
@@ -44,7 +46,7 @@ import { ParentLinkGrantKeeper, type IParentLinkLog } from '../parent-link/paren
 import { PlatformParentLinkGrants } from '../parent-link/platform-parent-link-grants.js'
 
 /** The connected agent's log lines: events and codes only. */
-class ConnectedLog implements IInternalApiLog, IReportLog, IServiceAccountKeysLog, IIngressAddressLog
+class ConnectedLog implements IInternalApiLog, IReportLog, IServiceAccountKeysLog, IIngressAddressLog, IIdpTargetLog
 {
     private static readonly EventKey = 'event'
     private static readonly CodeKey = 'code'
@@ -58,6 +60,8 @@ class ConnectedLog implements IInternalApiLog, IReportLog, IServiceAccountKeysLo
     private static readonly ForeignIssuerEvent = 'issuer-not-platform'
     private static readonly NoIngressAddressLine = 'the cluster has no ingress address yet: it is not reported'
     private static readonly NoIngressAddressEvent = 'ingress-address-unknown'
+    private static readonly NoIdpTargetLine = 'the tenant IdP admin target is not seeded yet: it is not reported'
+    private static readonly NoIdpTargetEvent = 'idp-target-unknown'
 
     public constructor(private readonly logger: ILogger)
     {
@@ -73,6 +77,12 @@ class ConnectedLog implements IInternalApiLog, IReportLog, IServiceAccountKeysLo
     {
         const C = ConnectedLog
         this.logger.Warn(C.NoIngressAddressLine, { [C.EventKey]: C.NoIngressAddressEvent })
+    }
+
+    public NoTarget(): void
+    {
+        const C = ConnectedLog
+        this.logger.Warn(C.NoIdpTargetLine, { [C.EventKey]: C.NoIdpTargetEvent })
     }
 
     public Event(event: string, code?: string): void
@@ -336,6 +346,13 @@ export class ConnectedAgent
         {
             // A Hosted hive's cluster issues its tokens under the platform's issuer (workload identity): the platform serves the keys this hive signed.
             void TickLoop.For(settings, new ServiceAccountKeysReporter({ Signing: signing, Channel: channel, Source: new InClusterIssuerKeySource(), Clock: clock, Log: log })).Run()
+            // The tenant's in-hive IdP admin target, sealed to the platform key, so a governed action reads it back from the
+            // platform's sealed store instead of a cluster-admin kube call over the hive mesh. Only once the enrolment answer
+            // carried the platform sealing key (a pre-seal enrolment reports nothing).
+            if (record.SealingKey !== undefined)
+            {
+                void TickLoop.For(settings, new IdpTargetReporter({ Signing: signing, Channel: channel, Source: new InClusterIdpTargetSource(kube, settings.IdpNamespace), SealingKey: record.SealingKey, Hive: Participant.Hive(record.HiveId), Tenant: record.Tenant, Clock: clock, Log: log })).Run()
+            }
         }
         if (hiveNames?.Option === ConsoleAddressOption.HiveSubdomain)
         {

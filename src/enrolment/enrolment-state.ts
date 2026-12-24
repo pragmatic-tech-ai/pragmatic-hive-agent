@@ -1,5 +1,5 @@
 import {
-    HiveLevels, Intent, IntentActionKind, MessageKind, Participant, ProtocolNames, RotationSubject, SignedEnvelope, SigningPublicKey, type HiveLevel,
+    HiveLevels, Intent, IntentActionKind, MessageKind, Participant, ProtocolNames, RotationSubject, SealingPublicKey, SignedEnvelope, SigningPublicKey, type HiveLevel,
 } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
 import { HiveIdentity } from '../identity/hive-identity.js'
 import type { IHiveKube } from '../kube/hive-kube.js'
@@ -13,6 +13,8 @@ export class EnrolmentRecord
         public readonly Level: HiveLevel,
         public readonly ChannelUrl: string,
         public readonly TrustRoot: SigningPublicKey,
+        /** The platform's X25519 sealing key, from the enrolment answer: what a tenant IdP-target handover seals to. Absent on a pre-seal enrolment. */
+        public readonly SealingKey?: SealingPublicKey,
         /** The trust-root rotation intents (C3.4) that lead from the pinned root to `TrustRoot`, oldest first. */
         public readonly Rotations: readonly SignedEnvelope[] = [])
     {
@@ -21,7 +23,7 @@ export class EnrolmentRecord
     /** The same enrolment under a new trust root, adopted by the verified rotation intent `rotation`. */
     public Rotated(root: SigningPublicKey, rotation: SignedEnvelope): EnrolmentRecord
     {
-        return new EnrolmentRecord(this.HiveId, this.Tenant, this.Level, this.ChannelUrl, root, [...this.Rotations, rotation])
+        return new EnrolmentRecord(this.HiveId, this.Tenant, this.Level, this.ChannelUrl, root, this.SealingKey, [...this.Rotations, rotation])
     }
 
     public get TrustRootKeyId(): string
@@ -53,7 +55,7 @@ export class EnrolmentStateUnreadableError extends Error
 export class EnrolmentState
 {
     public static readonly ConfigMapName = 'pragmatic-hive-enrolment'
-    private static readonly Key = { HiveId: 'hiveId', Tenant: 'tenant', Level: 'level', ChannelUrl: 'channelUrl', TrustRootKeyId: 'trustRootKeyId', TrustRoot: 'trustRoot', Rotations: 'trustRootRotations' } as const
+    private static readonly Key = { HiveId: 'hiveId', Tenant: 'tenant', Level: 'level', ChannelUrl: 'channelUrl', TrustRootKeyId: 'trustRootKeyId', TrustRoot: 'trustRoot', SealingKey: 'sealingKey', Rotations: 'trustRootRotations' } as const
     private static readonly Base64Url = 'base64url'
 
     /** The trust root the engine was installed with: a stored enrolment under any other root is not this engine's. */
@@ -94,12 +96,15 @@ export class EnrolmentState
         // The pinned root wins unless the stored root was reached from it by trust-root rotation intents (C3.4), each
         // signed by the root before it and addressed to this hive: a chart upgrade that rotates agent.trustRoot.publicKey
         // moves the enrolled hive to the new root, and an edited ConfigMap can never make the agent trust another key.
+        // The platform sealing key is not pinned (it comes only from the enrolment answer); a missing or unreadable value
+        // simply leaves the hive unable to seal an IdP-target handover (the feature stays off), never a failed start.
+        const sealingKey = EnrolmentState.SealingKeyOf(data[K.SealingKey])
         const rotations = EnrolmentState.RotationsOf(data[K.Rotations])
         if (!root.Equals(this.pinnedTrustRoot) && rotations !== undefined && EnrolmentState.Leads(this.pinnedTrustRoot, rotations, hiveId)?.Equals(root) === true)
         {
-            return new EnrolmentRecord(hiveId, tenant, level, channelUrl, root, rotations)
+            return new EnrolmentRecord(hiveId, tenant, level, channelUrl, root, sealingKey, rotations)
         }
-        const record = new EnrolmentRecord(hiveId, tenant, level, channelUrl, this.pinnedTrustRoot)
+        const record = new EnrolmentRecord(hiveId, tenant, level, channelUrl, this.pinnedTrustRoot, sealingKey)
         if (!root.Equals(this.pinnedTrustRoot) || (rotations?.length ?? 0) > 0)
         {
             await this.Write(record)
@@ -118,8 +123,26 @@ export class EnrolmentState
             [K.ChannelUrl]: record.ChannelUrl,
             [K.TrustRootKeyId]: record.TrustRootKeyId,
             [K.TrustRoot]: record.TrustRoot.ToJson(),
+            [K.SealingKey]: record.SealingKey?.ToJson() ?? '',
             [K.Rotations]: JSON.stringify(record.Rotations.map(rotation => rotation.Encode())),
         }, HiveIdentity.Labels, existing?.ResourceVersion)
+    }
+
+    /** The stored platform sealing key, or undefined when absent (a pre-seal enrolment) or unreadable (an edited map). */
+    private static SealingKeyOf(raw: string | undefined): SealingPublicKey | undefined
+    {
+        if (raw === undefined || raw === '')
+        {
+            return undefined
+        }
+        try
+        {
+            return SealingPublicKey.Parse(raw)
+        }
+        catch
+        {
+            return undefined
+        }
     }
 
     /**

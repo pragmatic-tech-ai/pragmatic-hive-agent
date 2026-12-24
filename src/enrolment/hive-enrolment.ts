@@ -137,7 +137,7 @@ export class HiveEnrolment
         try
         {
             const verified = await handshake.AcceptHive(response, request)
-            return new EnrolmentRecord(verified.Body.HiveId, verified.Body.Tenant, verified.Body.Level, verified.Body.ChannelUrl, verified.Body.TrustRoot)
+            return new EnrolmentRecord(verified.Body.HiveId, verified.Body.Tenant, verified.Body.Level, verified.Body.ChannelUrl, verified.Body.TrustRoot, verified.Body.SealingKey ?? undefined)
         }
         catch (error)
         {
