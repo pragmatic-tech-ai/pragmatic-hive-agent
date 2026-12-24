@@ -1,6 +1,6 @@
 {
   "name": "@pragmatic-tech-ai/pragmatic-hive-agent",
-  "version": "0.1.30",
+  "version": "0.1.31",
   "private": true,
   "description": "The hive agent (pragmatic-agentd): polls the platform agent channel and rolls the hive's environment deployments to their target images.",
   "license": "Apache-2.0",
@@ -21,7 +21,7 @@
     "@peculiar/x509": "^1.14.3",
     "@pragmatic-tech-ai/pragmatic-component": "^0.37.0",
     "@pragmatic-tech-ai/pragmatic-configuration-runtime": "^0.37.0",
-    "@pragmatic-tech-ai/pragmatic-hive-protocol": "^0.57.0",
+    "@pragmatic-tech-ai/pragmatic-hive-protocol": "^0.59.0",
     "@pragmatic-tech-ai/pragmatic-kube": "^0.37.0",
     "@pragmatic-tech-ai/pragmatic-observability": "^0.37.0",
     "acme-client": "^5.4.0",
