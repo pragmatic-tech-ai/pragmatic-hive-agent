@@ -66,6 +66,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=build /workspace/pragmatic-hive-agent/package.json /workspace/pragmatic-hive-agent/package.json
 COPY --from=build /workspace/pragmatic-hive-agent/node_modules /workspace/pragmatic-hive-agent/node_modules
 COPY --from=build /workspace/pragmatic-hive-agent/dist /workspace/pragmatic-hive-agent/dist
+COPY --from=build /workspace/pragmatic-hive-agent/assets/run-image /workspace/pragmatic-hive-agent/assets/run-image
 ARG COMPONENT_DIGEST
 COPY --from=component /component/component.json /pragmatic/component.json
 LABEL ai.pragmatic-tech.component.digest=$COMPONENT_DIGEST
