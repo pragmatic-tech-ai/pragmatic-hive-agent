@@ -105,11 +105,13 @@ export class IntentLoop
     }
 
     /**
-     * Composes a Hosted hive's environment-only intent loop (C3.4). A Hosted hive is managed by push, but its own
-     * in-cluster console still owns its environments and has no other way to be told to create one, so the platform
-     * publishes it create/update/delete-environment intents and it pulls them: an EnvironmentIntentExecutor forwards
-     * each to the console and applies nothing itself. The component, rotate and repair handlers an enrolled hive needs
-     * are not wired here — those never reach a Hosted hive (the platform's IntentPublisher.AcceptsAction gate).
+     * Composes a Hosted hive's intent loop (C3.4). A Hosted hive is managed by push, but its own in-cluster console
+     * still owns its environments and has no other way to be told to create one, so the platform publishes it
+     * create/update/delete-environment intents and it pulls them: the EnvironmentIntentExecutor forwards each to the
+     * console. It also pulls deploy-template intents (templatized hives W2/W3 — the platform's
+     * IntentPublisher.AcceptsAction publishes them here too) and installs them itself with the bundled helm, so the
+     * same DeployTemplateHandler is wired in. The component, rotate and repair handlers an enrolled hive needs are not
+     * wired here — those reach a Hosted hive by push, not through this loop.
      */
     public static async ComposeEnvironmentOnly(parts: IntentLoopParts): Promise<{ Puller: IntentPuller, Store: IntentStore }>
     {
@@ -117,7 +119,8 @@ export class IntentLoop
         const store = new IntentStore(parts.Kube, s.Namespace)
         await store.Load()
         const forwarder = new EnvironmentIntentForwarder(s.ConsoleIntentUrl, s.ConsoleTokenFile)
-        const executor = new EnvironmentIntentExecutor(forwarder)
+        const helm = new BundledHiveHelm(IntentLoop.RunImageChart(), undefined, s.RolloutTimeoutMs)
+        const executor = new EnvironmentIntentExecutor(forwarder, new DeployTemplateHandler(helm))
         const puller = new IntentPuller({
             Channel: parts.Channel, Store: store, Decider: new IntentAdmissionDecider(parts.Trust), Executor: executor,
             Signing: parts.Signing, Trust: parts.Trust, Log: new IntentLog(parts.Logger), ReportNow: parts.ReportNow, Lease: parts.Lease,
