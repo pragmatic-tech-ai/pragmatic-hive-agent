@@ -17,6 +17,8 @@ import { FakeHiveKube } from '../../kube/tests/fake-hive-kube.js'
 import { ApprovalSigner } from '../approval-signer.js'
 import { EngineWorkload, EngineWorkloads } from '../engine-workloads.js'
 import { ComponentAtVersionHandler } from '../handlers/component-at-version-handler.js'
+import { DeployTemplateHandler } from '../handlers/deploy-template-handler.js'
+import { FakeHiveHelm } from '../../kube/tests/fake-hive-helm.js'
 import { EnvironmentIntentForwarder } from '../handlers/environment-intent-forwarder.js'
 import { RepairHandler } from '../handlers/repair-handler.js'
 import { RotateHandler } from '../handlers/rotate-handler.js'
@@ -80,6 +82,7 @@ class RealWorld
             new ComponentAtVersionHandler(world.Kube, workloads, watch),
             new RotateHandler(world.Trust, world.Signing, world.Channel, forwarder, world.Store),
             new RepairHandler(world.Kube, workloads, watch, forwarder, world.Clock),
+            new DeployTemplateHandler(new FakeHiveHelm()),
             forwarder)
     }
 

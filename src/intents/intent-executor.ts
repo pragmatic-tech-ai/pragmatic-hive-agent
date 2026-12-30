@@ -1,5 +1,6 @@
 import { ConsoleIntentCall, IntentActionKind, type Intent, type IntentStatus, type VerifiedMessage } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
 import type { ComponentAtVersionHandler } from './handlers/component-at-version-handler.js'
+import type { DeployTemplateHandler } from './handlers/deploy-template-handler.js'
 import type { EnvironmentIntentForwarder } from './handlers/environment-intent-forwarder.js'
 import type { RepairHandler } from './handlers/repair-handler.js'
 import type { RotateHandler } from './handlers/rotate-handler.js'
@@ -16,6 +17,7 @@ export class IntentExecutor implements IIntentExecutor
         private readonly components: ComponentAtVersionHandler,
         private readonly rotations: RotateHandler,
         private readonly repairs: RepairHandler,
+        private readonly deployTemplates: DeployTemplateHandler,
         private readonly forwarder: EnvironmentIntentForwarder)
     {
     }
@@ -36,6 +38,8 @@ export class IntentExecutor implements IIntentExecutor
                 return this.rotations.Apply(intent, action)
             case IntentActionKind.Repair:
                 return this.repairs.Apply(id, action)
+            case IntentActionKind.DeployTemplate:
+                return this.deployTemplates.Apply(id, action)
             default:
                 return this.forwarder.Forward(id, action)
         }

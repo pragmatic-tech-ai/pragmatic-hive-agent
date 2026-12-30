@@ -1,0 +1,8 @@
+apiVersion: v2
+name: run-image
+description: >-
+  Runs one container image as a Deployment and (optionally) a Service. The generic chart the hive agent installs for a
+  deploy-template component whose reference is a container image rather than an oci:// chart (templatized hives W3).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

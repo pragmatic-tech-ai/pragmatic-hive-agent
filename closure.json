@@ -2,6 +2,6 @@
   "pragmatic-hive-agent": {
     "entrypoint": ["node", "dist/bin/pragmatic-agentd.js"],
     "packages": [],
-    "files": ["pragmatic-hive-agent/package.json", "pragmatic-hive-agent/node_modules", "pragmatic-hive-agent/dist"]
+    "files": ["pragmatic-hive-agent/package.json", "pragmatic-hive-agent/node_modules", "pragmatic-hive-agent/dist", "pragmatic-hive-agent/assets/run-image"]
   }
 }

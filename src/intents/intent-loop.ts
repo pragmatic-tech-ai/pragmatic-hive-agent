@@ -3,9 +3,12 @@ import type { ILogger } from '@pragmatic-tech-ai/pragmatic-observability'
 import type { ConnectedSettings } from '../enrolment/connected-settings.js'
 import type { PlatformTrust } from '../enrolment/platform-trust.js'
 import type { HiveSigning } from '../identity/hive-signing.js'
+import { fileURLToPath } from 'node:url'
 import { KubeWorkloadKind, type IHiveKube } from '../kube/hive-kube.js'
+import { BundledHiveHelm } from '../kube/hive-helm.js'
 import { EngineWorkload, EngineWorkloads } from './engine-workloads.js'
 import { ComponentAtVersionHandler } from './handlers/component-at-version-handler.js'
+import { DeployTemplateHandler } from './handlers/deploy-template-handler.js'
 import { EnvironmentIntentForwarder } from './handlers/environment-intent-forwarder.js'
 import { RepairHandler } from './handlers/repair-handler.js'
 import { RotateHandler } from './handlers/rotate-handler.js'
@@ -66,8 +69,17 @@ export interface IntentLoopParts
  */
 export class IntentLoop
 {
+    /** The bundled generic chart that runs a container image, at the app root beside dist (templatized hives W3). */
+    private static readonly RunImageChartPath = '../../assets/run-image'
+
     private constructor()
     {
+    }
+
+    /** The absolute path of the bundled run-image chart, resolved from this module (dist/intents or src/intents). */
+    private static RunImageChart(): string
+    {
+        return fileURLToPath(new URL(IntentLoop.RunImageChartPath, import.meta.url))
     }
 
     public static async Compose(parts: IntentLoopParts): Promise<{ Puller: IntentPuller, Store: IntentStore }>
@@ -78,10 +90,12 @@ export class IntentLoop
         await store.Load()
         const watch = new RolloutWatch({ TimeoutMs: s.RolloutTimeoutMs, PollMs: RolloutWatch.DefaultPollMs })
         const forwarder = new EnvironmentIntentForwarder(s.ConsoleIntentUrl, s.ConsoleTokenFile)
+        const helm = new BundledHiveHelm(IntentLoop.RunImageChart(), undefined, s.RolloutTimeoutMs)
         const executor = new IntentExecutor(
             new ComponentAtVersionHandler(parts.Kube, workloads, watch),
             new RotateHandler(parts.Trust, parts.Signing, parts.Channel, forwarder, store),
             new RepairHandler(parts.Kube, workloads, watch, forwarder, parts.Clock),
+            new DeployTemplateHandler(helm),
             forwarder)
         const puller = new IntentPuller({
             Channel: parts.Channel, Store: store, Decider: new IntentAdmissionDecider(parts.Trust), Executor: executor,
