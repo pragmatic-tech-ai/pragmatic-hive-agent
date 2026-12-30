@@ -54,6 +54,24 @@ FROM compile AS build
 RUN npm prune --omit=dev --no-audit --no-fund \
     && find . -type f \( -name '*.map' -o -name '*.tsbuildinfo' \) -delete
 
+# Helm 3 alone, for an app that installs charts but drives no clusters (the hive agent, C3.4): no kubectl/kind/docker CLI.
+# The download is checked against a pinned sha256 for the build's TARGETARCH. Upstream checksums:
+# get.helm.sh/helm-<v>-linux-<arch>.tar.gz.sha256sum. The stage is named provisioning-tools so the shared helm COPY applies.
+FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS provisioning-tools
+ARG TARGETARCH
+ARG HELM_VERSION=v3.22.1
+ARG HELM_SHA256_AMD64=896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea
+ARG HELM_SHA256_ARM64=4c29e286b279d170fa048ddfc3e4e83dcd069ca9c52102766ba672d7149e694d
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    case "$TARGETARCH" in amd64|arm64) ;; *) echo "unsupported TARGETARCH $TARGETARCH" >&2; exit 1 ;; esac; \
+    mkdir -p /tools && cd /tools; \
+    case "$TARGETARCH" in amd64) H="$HELM_SHA256_AMD64" ;; arm64) H="$HELM_SHA256_ARM64" ;; esac; \
+    curl -fsSL -o helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-${TARGETARCH}.tar.gz"; \
+    echo "$H  helm.tgz" | sha256sum -c -; \
+    tar -xzf helm.tgz "linux-${TARGETARCH}/helm" && mv "linux-${TARGETARCH}/helm" ./helm && rm -rf "linux-${TARGETARCH}" helm.tgz; \
+    chmod 0755 helm
+
 FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS runtime
 ENV NODE_ENV=production
 # The service runs as 10001 (uid and gid); the app tree is root's and read-only to it, but for the directories the render
@@ -63,6 +81,7 @@ WORKDIR /workspace/pragmatic-hive-agent
 
 FROM runtime AS pragmatic-hive-agent
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=provisioning-tools /tools/helm /usr/local/bin/helm
 COPY --from=build /workspace/pragmatic-hive-agent/package.json /workspace/pragmatic-hive-agent/package.json
 COPY --from=build /workspace/pragmatic-hive-agent/node_modules /workspace/pragmatic-hive-agent/node_modules
 COPY --from=build /workspace/pragmatic-hive-agent/dist /workspace/pragmatic-hive-agent/dist
