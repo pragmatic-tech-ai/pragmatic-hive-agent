@@ -9,6 +9,7 @@ import { BundledHiveHelm } from '../kube/hive-helm.js'
 import { EngineWorkload, EngineWorkloads } from './engine-workloads.js'
 import { ComponentAtVersionHandler } from './handlers/component-at-version-handler.js'
 import { DeployTemplateHandler } from './handlers/deploy-template-handler.js'
+import { UndeployTemplateHandler } from './handlers/undeploy-template-handler.js'
 import { EnvironmentIntentForwarder } from './handlers/environment-intent-forwarder.js'
 import { RepairHandler } from './handlers/repair-handler.js'
 import { RotateHandler } from './handlers/rotate-handler.js'
@@ -96,6 +97,7 @@ export class IntentLoop
             new RotateHandler(parts.Trust, parts.Signing, parts.Channel, forwarder, store),
             new RepairHandler(parts.Kube, workloads, watch, forwarder, parts.Clock),
             new DeployTemplateHandler(helm),
+            new UndeployTemplateHandler(helm),
             forwarder)
         const puller = new IntentPuller({
             Channel: parts.Channel, Store: store, Decider: new IntentAdmissionDecider(parts.Trust), Executor: executor,
@@ -120,7 +122,7 @@ export class IntentLoop
         await store.Load()
         const forwarder = new EnvironmentIntentForwarder(s.ConsoleIntentUrl, s.ConsoleTokenFile)
         const helm = new BundledHiveHelm(IntentLoop.RunImageChart(), undefined, s.RolloutTimeoutMs)
-        const executor = new EnvironmentIntentExecutor(forwarder, new DeployTemplateHandler(helm))
+        const executor = new EnvironmentIntentExecutor(forwarder, new DeployTemplateHandler(helm), new UndeployTemplateHandler(helm))
         const puller = new IntentPuller({
             Channel: parts.Channel, Store: store, Decider: new IntentAdmissionDecider(parts.Trust), Executor: executor,
             Signing: parts.Signing, Trust: parts.Trust, Log: new IntentLog(parts.Logger), ReportNow: parts.ReportNow, Lease: parts.Lease,

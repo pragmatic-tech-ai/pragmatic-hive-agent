@@ -1,9 +1,10 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { DeployComponent, DeployParameter, DeployTemplate, IntentFailure, IntentProgress, type Intent, type VerifiedMessage } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
+import { DeployComponent, DeployParameter, DeployTemplate, IntentFailure, IntentProgress, UndeployTemplate, type Intent, type VerifiedMessage } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
 import { HelmOutcome } from '../../kube/hive-helm.js'
 import { FakeHiveHelm } from '../../kube/tests/fake-hive-helm.js'
 import { DeployTemplateHandler } from '../handlers/deploy-template-handler.js'
+import { UndeployTemplateHandler } from '../handlers/undeploy-template-handler.js'
 import { EnvironmentIntentForwarder } from '../handlers/environment-intent-forwarder.js'
 import { IntentExecutor } from '../intent-executor.js'
 import type { ComponentAtVersionHandler } from '../handlers/component-at-version-handler.js'
@@ -143,6 +144,19 @@ describe('DeployTemplateHandler', () =>
     })
 })
 
+describe('UndeployTemplateHandler', () =>
+{
+    it('uninstalls one release per named component under the same <environment>-<component> convention, then applied', async () =>
+    {
+        const helm = new FakeHiveHelm()
+        const handler = new UndeployTemplateHandler(helm)
+        const status = await handler.Apply('in1', new UndeployTemplate(DeployWorld.Environment, [DeployWorld.Console, DeployWorld.Worker]))
+        assert.equal(status.Progress, IntentProgress.Applied)
+        assert.deepEqual(helm.Uninstalls, [DeployWorld.ConsoleRelease, DeployWorld.WorkerRelease])
+        assert.equal(helm.Upserts.length, 0)
+    })
+})
+
 describe('IntentExecutor dispatch', () =>
 {
     it('routes a deploy-template to the handler, not the console forwarder', async () =>
@@ -154,6 +168,7 @@ describe('IntentExecutor dispatch', () =>
             undefined as unknown as RotateHandler,
             undefined as unknown as RepairHandler,
             new DeployTemplateHandler(helm),
+            new UndeployTemplateHandler(helm),
             forwarder)
         const action = DeployWorld.Template([DeployWorld.Component(DeployWorld.Console, DeployWorld.OciChart, DeployWorld.Digest)])
         const intent = { Body: { IntentId: 'in1', Action: action } } as unknown as VerifiedMessage<Intent>
@@ -161,5 +176,24 @@ describe('IntentExecutor dispatch', () =>
         assert.equal(status.Progress, IntentProgress.Applied)
         assert.equal(forwarder.Forwarded, false)
         assert.deepEqual(helm.Upserts.map(upsert => upsert.Release), [DeployWorld.ConsoleRelease])
+    })
+
+    it('routes an undeploy-template to the undeploy handler, not the console forwarder', async () =>
+    {
+        const helm = new FakeHiveHelm()
+        const forwarder = new SpyingForwarder()
+        const executor = new IntentExecutor(
+            undefined as unknown as ComponentAtVersionHandler,
+            undefined as unknown as RotateHandler,
+            undefined as unknown as RepairHandler,
+            new DeployTemplateHandler(helm),
+            new UndeployTemplateHandler(helm),
+            forwarder)
+        const action = new UndeployTemplate(DeployWorld.Environment, [DeployWorld.Console])
+        const intent = { Body: { IntentId: 'in1', Action: action } } as unknown as VerifiedMessage<Intent>
+        const status = await executor.Apply(intent, new MemoryContext())
+        assert.equal(status.Progress, IntentProgress.Applied)
+        assert.equal(forwarder.Forwarded, false)
+        assert.deepEqual(helm.Uninstalls, [DeployWorld.ConsoleRelease])
     })
 })
